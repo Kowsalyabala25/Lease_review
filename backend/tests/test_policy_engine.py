@@ -1,0 +1,84 @@
+﻿import pytest
+from services.clause_splitter import ClauseSplitter
+from services.policy_engine import PolicyEngine
+from sample_data.sample_generator import generate_demo_lease_text, generate_clean_lease_text
+
+rules = [
+    {
+        "id": "RULE_SEC_DEPOSIT",
+        "name": "Security Deposit",
+        "min_months": 1.0,
+        "max_months": 3.0,
+        "severity_if_violated": "HIGH",
+        "is_active": True,
+        "standard_position_text": "Deposit between 1 and 3 months."
+    },
+    {
+        "id": "RULE_NOTICE_PERIOD",
+        "name": "Notice Period",
+        "min_days": 30,
+        "max_days": 90,
+        "severity_if_violated": "MEDIUM",
+        "is_active": True,
+        "standard_position_text": "Notice between 30 and 90 days."
+    },
+    {
+        "id": "RULE_DEPOSIT_RETURN",
+        "name": "Deposit Return Timeline",
+        "max_return_days": 30,
+        "severity_if_violated": "HIGH",
+        "is_active": True,
+        "standard_position_text": "Return within 30 days."
+    },
+    {
+        "id": "RULE_MAINTENANCE",
+        "name": "Maintenance Responsibility",
+        "severity_if_violated": "HIGH",
+        "is_active": True,
+        "standard_position_text": "Landlord responsible for structure."
+    }
+]
+
+prohibited = [
+    {
+        "id": "PROHIBITED_UNILATERAL_RENT_HIKE",
+        "term": "Unilateral Rent Hike Without Notice",
+        "severity": "CRITICAL",
+        "is_active": True
+    }
+]
+
+def test_demo_lease_violations_detected():
+    demo_text = generate_demo_lease_text()
+    parsed_doc = {
+        "raw_text": demo_text,
+        "pages": [{"page_number": 1, "lines": demo_text.splitlines()}]
+    }
+    clauses = ClauseSplitter.split(parsed_doc)
+    findings, summary, status = PolicyEngine.evaluate_rules(clauses, rules, prohibited, demo_text)
+    
+    assert status in ["REVIEW REQUIRED", "HIGH PRIORITY REVIEW"]
+    assert status != "APPROVED"
+    
+    finding_names = [f["clause_name"] for f in findings]
+    finding_types = [f["finding_type"] for f in findings]
+    
+    assert "MATCH" in finding_types
+    assert any("Security Deposit" in name for name in finding_names)
+    assert any("Notice Period" in name for name in finding_names)
+    assert "MISSING" in finding_types
+    assert any(f["finding_type"] == "MISSING" and "Deposit Return" in f["clause_name"] for f in findings)
+    assert any("Prohibited" in name for name in finding_names)
+    assert len(summary) >= 3
+
+def test_clean_lease_evaluation():
+    clean_text = generate_clean_lease_text()
+    parsed_doc = {
+        "raw_text": clean_text,
+        "pages": [{"page_number": 1, "lines": clean_text.splitlines()}]
+    }
+    clauses = ClauseSplitter.split(parsed_doc)
+    findings, summary, status = PolicyEngine.evaluate_rules(clauses, rules, prohibited, clean_text)
+    
+    assert status == "CLEAN"
+    assert all(f["finding_type"] == "MATCH" for f in findings)

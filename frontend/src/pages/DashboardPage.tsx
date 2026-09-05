@@ -1,0 +1,204 @@
+﻿import React, { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { PlusCircle, FileText, CheckCircle2, AlertTriangle, AlertOctagon, HelpCircle, ArrowRight, Zap } from 'lucide-react';
+import { getDashboardMetrics, loadSampleLease } from '../api/client';
+import { DashboardMetrics } from '../types';
+import { StatusBadge } from '../components/StatusBadge';
+import { DisclaimerBanner } from '../components/DisclaimerBanner';
+
+export const DashboardPage: React.FC = () => {
+  const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [sampleLoading, setSampleLoading] = useState(false);
+  const navigate = useNavigate();
+
+  const fetchMetrics = async () => {
+    try {
+      const data = await getDashboardMetrics();
+      setMetrics(data);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchMetrics();
+  }, []);
+
+  const handleQuickDemo = async (type: 'demo' | 'clean') => {
+    setSampleLoading(true);
+    try {
+      const review = await loadSampleLease(type);
+      navigate(`/reviews/${review.id}`);
+    } catch (err) {
+      alert('Failed to load sample review.');
+    } finally {
+      setSampleLoading(false);
+    }
+  };
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+      <DisclaimerBanner />
+
+      {/* Header & Quick Action */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Legal Operations Dashboard</h1>
+          <p className="text-sm text-slate-400 mt-1">
+            Automated lease agreement compliance monitoring & grounded evidence analysis.
+          </p>
+        </div>
+
+        <div className="flex items-center space-x-3">
+          <button
+            onClick={() => handleQuickDemo('demo')}
+            disabled={sampleLoading}
+            className="flex items-center space-x-1.5 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-sm font-medium transition-colors shadow-sm"
+          >
+            <Zap className="w-4 h-4 text-amber-400" />
+            <span>{sampleLoading ? 'Analyzing...' : 'Run Hackathon Demo Lease'}</span>
+          </button>
+
+          <Link
+            to="/new"
+            className="flex items-center space-x-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-indigo-600/30"
+          >
+            <PlusCircle className="w-4 h-4" />
+            <span>Upload Lease</span>
+          </Link>
+        </div>
+      </div>
+
+      {/* Metric Counters */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Reviews</span>
+            <FileText className="w-5 h-5 text-indigo-400" />
+          </div>
+          <p className="text-3xl font-extrabold text-white mt-3">{metrics?.total_reviews || 0}</p>
+          <p className="text-xs text-slate-400 mt-1">{metrics?.clean_reviews || 0} Clean | {(metrics?.review_required || 0) + (metrics?.high_priority_reviews || 0)} Review Required</p>
+        </div>
+
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-red-400 uppercase tracking-wider">Policy Deviations</span>
+            <AlertTriangle className="w-5 h-5 text-red-400" />
+          </div>
+          <p className="text-3xl font-extrabold text-red-400 mt-3">{metrics?.total_deviations || 0}</p>
+          <p className="text-xs text-slate-400 mt-1">Identified across all analyzed leases</p>
+        </div>
+
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-amber-400 uppercase tracking-wider">Missing Protections</span>
+            <HelpCircle className="w-5 h-5 text-amber-400" />
+          </div>
+          <p className="text-3xl font-extrabold text-amber-400 mt-3">{metrics?.total_missing_protections || 0}</p>
+          <p className="text-xs text-slate-400 mt-1">Silence treated as critical findings</p>
+        </div>
+
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-rose-400 uppercase tracking-wider">High / Critical Risk</span>
+            <AlertOctagon className="w-5 h-5 text-rose-400" />
+          </div>
+          <p className="text-3xl font-extrabold text-rose-400 mt-3">{metrics?.total_high_risk_findings || 0}</p>
+          <p className="text-xs text-slate-400 mt-1">Requiring mandatory legal escalation</p>
+        </div>
+      </div>
+
+      {/* Recent Reviews Table */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-sm">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h2 className="text-lg font-bold text-white">Recent Lease Reviews</h2>
+            <p className="text-xs text-slate-400 mt-0.5">Audited agreements with evidence grounding verification</p>
+          </div>
+          <Link to="/history" className="text-xs font-medium text-indigo-400 hover:text-indigo-300 flex items-center space-x-1">
+            <span>View All</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        {loading ? (
+          <div className="text-center py-12 text-slate-400">Loading metrics...</div>
+        ) : !metrics?.recent_reviews || metrics.recent_reviews.length === 0 ? (
+          <div className="text-center py-12 border border-dashed border-slate-800 rounded-xl">
+            <FileText className="w-10 h-10 text-slate-600 mx-auto mb-3" />
+            <p className="text-sm text-slate-300 font-medium">No lease agreements analyzed yet</p>
+            <p className="text-xs text-slate-500 mt-1">Upload a PDF or run the demo lease to begin.</p>
+            <button
+              onClick={() => handleQuickDemo('demo')}
+              className="mt-4 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold"
+            >
+              Run Demo Lease Review
+            </button>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="text-xs text-slate-400 uppercase bg-slate-950/50 border-b border-slate-800">
+                <tr>
+                  <th className="px-4 py-3">Document Name</th>
+                  <th className="px-4 py-3">AI Overall Status</th>
+                  <th className="px-4 py-3">Deviations</th>
+                  <th className="px-4 py-3">Missing</th>
+                  <th className="px-4 py-3">Human Status</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800">
+                {metrics.recent_reviews.map((r) => (
+                  <tr key={r.id} className="hover:bg-slate-800/40 transition-colors">
+                    <td className="px-4 py-3.5 font-medium text-white flex items-center space-x-2">
+                      <FileText className="w-4 h-4 text-indigo-400 shrink-0" />
+                      <span className="truncate max-w-xs">{r.filename}</span>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <StatusBadge status={r.overall_status} size="sm" />
+                    </td>
+                    <td className="px-4 py-3.5">
+                      {r.deviation_count > 0 ? (
+                        <span className="text-red-400 font-semibold">{r.deviation_count}</span>
+                      ) : (
+                        <span className="text-slate-500">0</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5">
+                      {r.missing_count > 0 ? (
+                        <span className="text-amber-400 font-semibold">{r.missing_count}</span>
+                      ) : (
+                        <span className="text-slate-500">0</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <StatusBadge status={r.human_status} size="sm" />
+                    </td>
+                    <td className="px-4 py-3.5 text-right space-x-2">
+                      <Link
+                        to={`/reviews/${r.id}`}
+                        className="text-xs font-semibold text-indigo-400 hover:text-indigo-300 px-2.5 py-1 rounded bg-indigo-500/10 hover:bg-indigo-500/20"
+                      >
+                        Report
+                      </Link>
+                      <Link
+                        to={`/reviews/${r.id}/viewer`}
+                        className="text-xs font-semibold text-slate-300 hover:text-white px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700"
+                      >
+                        Clauses
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
