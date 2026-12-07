@@ -5,6 +5,47 @@ export type HumanStatus = 'PENDING_REVIEW' | 'REVIEWED_ACCEPTED' | 'REVIEWED_REJ
 export type HumanFindingAction = 'PENDING' | 'KEEP_AS_FLAGGED' | 'RESOLVE_DEVIATION' | 'OVERRIDE_SEVERITY' | 'DISMISS_FINDING';
 export type RiskCategory = 'LOW' | 'MODERATE' | 'ELEVATED' | 'CRITICAL';
 
+export type ComplianceLevel = 'FULL' | 'PARTIAL' | 'NON_COMPLIANT' | 'MISSING';
+
+export interface AmbiguousPhrase {
+  phrase: string;
+  reason: string;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  full_name: string;
+  company_id: string;
+  role: 'ADMIN' | 'LEGAL_REVIEWER' | 'VIEWER';
+  created_at: string;
+}
+
+export interface TokenResponse {
+  access_token: string;
+  token_type: string;
+  user: AuthUser;
+}
+
+export interface RiskExplanationItem {
+  clause_name: string;
+  category: string;
+  finding_type: string;
+  severity: string;
+  points: number;
+  reason: string;
+}
+
+export interface RiskWeightConfig {
+  CRITICAL: number;
+  HIGH: number;
+  MEDIUM: number;
+  LOW: number;
+  MISSING_MULTIPLIER: number;
+  PARTIAL_MULTIPLIER: number;
+  AMBIGUOUS_PENALTY: number;
+}
+
 export interface Finding {
   id: string;
   review_id: string;
@@ -23,6 +64,11 @@ export interface Finding {
   is_evidence_verified: boolean;
   evidence_match_score: number;
   verification_note: string;
+  compliance_level: ComplianceLevel;
+  confidence_score: number;
+  is_ambiguous: boolean;
+  ambiguous_phrases: AmbiguousPhrase[];
+  needs_human_review: boolean;
   human_action: HumanFindingAction;
   human_override: boolean;
   human_override_type?: string | null;
@@ -83,10 +129,13 @@ export interface ExtractedClause {
 
 export interface Review {
   id: string;
+  company_id?: string;
   filename: string;
   file_type: string;
   file_size_bytes: number;
   page_count: number;
+  extraction_method?: 'native' | 'ocr' | 'hybrid';
+  ocr_pages?: number[];
   overall_status: ReviewOverallStatus;
   total_clauses: number;
   match_count: number;
@@ -96,6 +145,7 @@ export interface Review {
   risk_score: number;
   risk_category: RiskCategory;
   category_scores: Record<string, number>;
+  risk_explanation?: RiskExplanationItem[];
   signer_summary: SignerSummaryPoint[];
   comparison_matrix: ComparisonMatrixItem[];
   human_status: HumanStatus;
@@ -154,7 +204,48 @@ export interface ProhibitedTerm {
 export interface CompanyStandards {
   rules: PolicyRule[];
   prohibited_terms: ProhibitedTerm[];
+  risk_weights?: RiskWeightConfig;
   version: string;
+}
+
+export interface ClauseDiffSegment {
+  op: 'equal' | 'add' | 'del';
+  text: string;
+}
+
+export interface ClauseDiffItem {
+  clause_title: string;
+  change_type: 'ADDED' | 'REMOVED' | 'MODIFIED' | 'UNCHANGED';
+  v1_text: string;
+  v2_text: string;
+  highlighted_diff: ClauseDiffSegment[];
+}
+
+export interface LeaseAnswerCitation {
+  clause_title: string;
+  page_number?: number | null;
+  exact_quote: string;
+  is_verified: boolean;
+  relevance_score: number;
+}
+
+export interface LeaseQuestionResponse {
+  question: string;
+  answer: string;
+  citations: LeaseAnswerCitation[];
+  confidence: number;
+  grounded: boolean;
+}
+
+export interface EvaluationMetrics {
+  dataset_size: number;
+  clause_extraction_accuracy: number;
+  clause_matching_precision: number;
+  clause_matching_recall: number;
+  clause_matching_f1: number;
+  risk_classification_accuracy: number;
+  evidence_verification_rate: number;
+  avg_processing_time_ms: number;
 }
 
 export interface DashboardMetrics {
@@ -190,6 +281,10 @@ export interface LeaseComparisonResponse {
   v2_status: ReviewOverallStatus;
   resolved_deviations_count: number;
   remaining_deviations_count: number;
+  added_clauses_count?: number;
+  removed_clauses_count?: number;
+  modified_clauses_count?: number;
   differences: VersionDiffItem[];
+  clause_diffs?: ClauseDiffItem[];
   executive_summary: string;
 }

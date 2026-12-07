@@ -17,6 +17,11 @@ class FindingBase(BaseModel):
     is_evidence_verified: bool = True
     evidence_match_score: float = 1.0
     verification_note: str = "Verified in document text"
+    compliance_level: str = "FULL"
+    confidence_score: float = 1.0
+    is_ambiguous: bool = False
+    ambiguous_phrases: List[Dict[str, str]] = Field(default_factory=list)
+    needs_human_review: bool = False
 
 class FindingResponse(FindingBase):
     model_config = ConfigDict(from_attributes=True)
@@ -84,16 +89,28 @@ class HumanReviewLogResponse(BaseModel):
     finding_id: Optional[str] = None
     action: str
     performed_by: str
+    reviewer_role: str = "LEGAL_REVIEWER"
     details: Dict[str, Any]
     timestamp: datetime
+
+class RiskExplanationItem(BaseModel):
+    clause_name: str
+    category: str
+    finding_type: str
+    severity: str
+    points: int
+    reason: str
 
 class ReviewResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
+    company_id: str = "default_org"
     filename: str
     file_type: str
     file_size_bytes: int
     page_count: int
+    extraction_method: str = "native"
+    ocr_pages: List[int] = Field(default_factory=list)
     overall_status: str # "CLEAN", "REVIEW REQUIRED", "HIGH PRIORITY REVIEW"
     total_clauses: int
     match_count: int
@@ -103,6 +120,7 @@ class ReviewResponse(BaseModel):
     risk_score: int = 0
     risk_category: str = "LOW"
     category_scores: Dict[str, int] = Field(default_factory=dict)
+    risk_explanation: List[RiskExplanationItem] = Field(default_factory=list)
     signer_summary: List[SignerSummaryPoint] = Field(default_factory=list)
     comparison_matrix: List[ComparisonMatrixItem] = Field(default_factory=list)
     human_status: str
@@ -150,6 +168,13 @@ class VersionDiffItem(BaseModel):
     status_change: str # "RESOLVED", "UNCHANGED", "WORSENED", "NEW_MATCH"
     delta_commentary: str
 
+class ClauseDiffItem(BaseModel):
+    clause_title: str
+    change_type: str # "ADDED", "REMOVED", "MODIFIED", "UNCHANGED"
+    v1_text: str = ""
+    v2_text: str = ""
+    highlighted_diff: List[Dict[str, str]] = Field(default_factory=list) # [{"op": "equal"|"add"|"del", "text": "..."}]
+
 class LeaseComparisonResponse(BaseModel):
     v1_review: ReviewListResponse
     v2_review: ReviewListResponse
@@ -160,5 +185,26 @@ class LeaseComparisonResponse(BaseModel):
     v2_status: str
     resolved_deviations_count: int
     remaining_deviations_count: int
+    added_clauses_count: int = 0
+    removed_clauses_count: int = 0
+    modified_clauses_count: int = 0
     differences: List[VersionDiffItem]
+    clause_diffs: List[ClauseDiffItem] = Field(default_factory=list)
     executive_summary: str
+
+class LeaseQuestionRequest(BaseModel):
+    question: str = Field(..., min_length=3, max_length=500)
+
+class LeaseAnswerCitation(BaseModel):
+    clause_title: str
+    page_number: Optional[int] = None
+    exact_quote: str
+    is_verified: bool = True
+    relevance_score: float = 1.0
+
+class LeaseQuestionResponse(BaseModel):
+    question: str
+    answer: str
+    citations: List[LeaseAnswerCitation] = Field(default_factory=list)
+    confidence: float = 0.0
+    grounded: bool = True

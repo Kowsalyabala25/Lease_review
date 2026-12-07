@@ -1,6 +1,15 @@
 {
-  "version": "1.0",
-  "last_updated": "2026-09-05T00:00:00Z",
+  "version": "1.1",
+  "last_updated": "2026-12-07T00:00:00Z",
+  "risk_weights": {
+    "CRITICAL": 35,
+    "HIGH": 20,
+    "MEDIUM": 10,
+    "LOW": 5,
+    "MISSING_MULTIPLIER": 1.2,
+    "PARTIAL_MULTIPLIER": 0.5,
+    "AMBIGUOUS_PENALTY": 5
+  },
   "rules": [
     {
       "id": "RULE_SEC_DEPOSIT",

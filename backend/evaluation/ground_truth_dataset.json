@@ -1,0 +1,74 @@
+[
+  {
+    "id": "EVAL_01_DEMO_HIGH_RISK",
+    "title": "Commercial Lease with Deposit, Notice, Prohibited Hike & Missing Return",
+    "text": "COMMERCIAL LEASE AGREEMENT\n\nSECTION 1: PARTIES AND PREMISES\nThis Lease is entered between Apex LLC and NexaTech Inc. for 5,000 sq ft.\n\nSECTION 2: TERM AND NOTICE PERIOD\nEither party may elect not to renew this lease by providing fifteen (15) days written notice prior to expiration.\n\nSECTION 3: BASE RENT AND MODIFICATION\nTenant agrees to pay $12,500.00 per month. Landlord reserves the right to increase the base rent at landlord's sole discretion at any time during the lease term without prior written consent.\n\nSECTION 4: SECURITY DEPOSIT\nTenant shall deposit $62,500.00, representing five (5) months' base rent, as a security deposit.\n\nSECTION 5: MAINTENANCE AND REPAIRS\nLandlord shall be responsible for keeping the foundation, exterior roof, and structural integrity of the building in good repair. Tenant shall be responsible for ordinary interior maintenance.\n\nSECTION 6: PROPERTY DAMAGE AND LIABILITY\nTenant shall be responsible for damage caused by Tenant's negligence or willful misconduct.",
+    "expected_clause_titles": ["PARTIES AND PREMISES", "TERM AND NOTICE PERIOD", "BASE RENT AND MODIFICATION", "SECURITY DEPOSIT", "MAINTENANCE AND REPAIRS", "PROPERTY DAMAGE AND LIABILITY"],
+    "expected_findings": [
+      {"policy_key": "Notice Period", "finding_type": "DEVIATION"},
+      {"policy_key": "Prohibited: Unilateral Rent Hike Without Notice", "finding_type": "DEVIATION"},
+      {"policy_key": "Security Deposit", "finding_type": "DEVIATION"},
+      {"policy_key": "Maintenance Responsibility", "finding_type": "MATCH"},
+      {"policy_key": "Property Damage Responsibility", "finding_type": "MATCH"},
+      {"policy_key": "Deposit Return Timeline", "finding_type": "MISSING"}
+    ],
+    "expected_risk_category": "CRITICAL"
+  },
+  {
+    "id": "EVAL_02_STANDARD_CLEAN",
+    "title": "Fully Compliant Corporate Office Lease",
+    "text": "STANDARD CORPORATE LEASE AGREEMENT\n\nSECTION 1: PREMISES AND TERM\nThis Lease is for 24 months at 500 Enterprise Way.\n\nSECTION 2: RENT AND SECURITY DEPOSIT\nTenant shall deposit two (2) months' base rent as security deposit. Landlord shall return the security deposit within thirty (30) days following lease expiration.\n\nSECTION 3: NOTICE PERIOD\nEither party may terminate upon sixty (60) days prior written notice.\n\nSECTION 4: MAINTENANCE AND REPAIRS\nLandlord shall maintain the structural walls, roof, HVAC systems, and plumbing. Tenant shall maintain routine interior cleanliness.\n\nSECTION 5: PROPERTY DAMAGE AND LIABILITY\nTenant shall be liable only for damage arising from Tenant's negligence with mutual waiver of subrogation.",
+    "expected_clause_titles": ["PREMISES AND TERM", "RENT AND SECURITY DEPOSIT", "NOTICE PERIOD", "MAINTENANCE AND REPAIRS", "PROPERTY DAMAGE AND LIABILITY"],
+    "expected_findings": [
+      {"policy_key": "Security Deposit", "finding_type": "MATCH"},
+      {"policy_key": "Deposit Return Timeline", "finding_type": "MATCH"},
+      {"policy_key": "Notice Period", "finding_type": "MATCH"},
+      {"policy_key": "Maintenance Responsibility", "finding_type": "MATCH"},
+      {"policy_key": "Property Damage Responsibility", "finding_type": "MATCH"}
+    ],
+    "expected_risk_category": "LOW"
+  },
+  {
+    "id": "EVAL_03_PARTIAL_AND_AMBIGUOUS",
+    "title": "Lease with Partial Deposit Compliance and Ambiguous Maintenance Wording",
+    "text": "OFFICE LEASE AGREEMENT\n\nSECTION 1: SECURITY DEPOSIT\nTenant shall pay a non-refundable security deposit equal to two (2) months' rent. Landlord shall return the security deposit within thirty (30) days.\n\nSECTION 2: TERMINATION NOTICE\nTenant must provide sixty (60) days written notice prior to termination.\n\nSECTION 3: MAINTENANCE AND REPAIRS\nLandlord shall maintain structural systems within a reasonable time as landlord deems appropriate.\n\nSECTION 4: PROPERTY DAMAGE\nTenant is liable for damage from negligence.",
+    "expected_clause_titles": ["SECURITY DEPOSIT", "TERMINATION NOTICE", "MAINTENANCE AND REPAIRS", "PROPERTY DAMAGE"],
+    "expected_findings": [
+      {"policy_key": "Security Deposit", "finding_type": "DEVIATION"},
+      {"policy_key": "Deposit Return Timeline", "finding_type": "MATCH"},
+      {"policy_key": "Notice Period", "finding_type": "MATCH"},
+      {"policy_key": "Maintenance Responsibility", "finding_type": "MATCH"},
+      {"policy_key": "Property Damage Responsibility", "finding_type": "MATCH"}
+    ],
+    "expected_risk_category": "LOW"
+  },
+  {
+    "id": "EVAL_04_WAIVER_AND_STRUCTURAL",
+    "title": "Lease Shifting Structural Maintenance and Waiving Landlord Liability",
+    "text": "WAREHOUSE LEASE\n\nSECTION 1: DEPOSIT\nTenant shall provide three (3) months' base rent as security deposit and Landlord shall return the security deposit within forty-five (45) days.\n\nSECTION 2: NOTICE PERIOD\nNotice to terminate requires 120 days prior written notice.\n\nSECTION 3: MAINTENANCE\nTenant shall maintain roof and structural walls at Tenant's sole cost.\n\nSECTION 4: LIABILITY EXCULPATION\nLandlord shall not be liable for any injury or property damage and Tenant waives all claims against landlord for negligence.",
+    "expected_clause_titles": ["DEPOSIT", "NOTICE PERIOD", "MAINTENANCE", "LIABILITY EXCULPATION"],
+    "expected_findings": [
+      {"policy_key": "Security Deposit", "finding_type": "MATCH"},
+      {"policy_key": "Deposit Return Timeline", "finding_type": "DEVIATION"},
+      {"policy_key": "Notice Period", "finding_type": "DEVIATION"},
+      {"policy_key": "Maintenance Responsibility", "finding_type": "DEVIATION"},
+      {"policy_key": "Property Damage Responsibility", "finding_type": "MATCH"},
+      {"policy_key": "Prohibited: Broad Landlord Exculpation / Waiver of Liability", "finding_type": "DEVIATION"}
+    ],
+    "expected_risk_category": "CRITICAL"
+  },
+  {
+    "id": "EVAL_05_MODERATE_NOTICE_ONLY",
+    "title": "Lease with Compliant Deposit & Missing Return Timeline",
+    "text": "RETAIL SPACE LEASE\n\nSECTION 1: SECURITY DEPOSIT\nTenant shall deposit one (1) month base rent upon execution.\n\nSECTION 2: NOTICE PERIOD\nEither party shall provide forty-five (45) days written notice prior to expiration.\n\nSECTION 3: MAINTENANCE AND REPAIRS\nLandlord maintains roof and structure; Tenant maintains interior.\n\nSECTION 4: PROPERTY DAMAGE\nTenant is liable only for Tenant's negligence.",
+    "expected_clause_titles": ["SECURITY DEPOSIT", "NOTICE PERIOD", "MAINTENANCE AND REPAIRS", "PROPERTY DAMAGE"],
+    "expected_findings": [
+      {"policy_key": "Security Deposit", "finding_type": "MATCH"},
+      {"policy_key": "Notice Period", "finding_type": "MATCH"},
+      {"policy_key": "Maintenance Responsibility", "finding_type": "MATCH"},
+      {"policy_key": "Property Damage Responsibility", "finding_type": "MATCH"},
+      {"policy_key": "Deposit Return Timeline", "finding_type": "MISSING"}
+    ],
+    "expected_risk_category": "MODERATE"
+  }
+]

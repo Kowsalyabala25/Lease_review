@@ -15,12 +15,14 @@ export const HumanReviewModal: React.FC<HumanReviewModalProps> = ({ review, isOp
   const [notes, setNotes] = useState(review.human_notes || '');
   const [reviewer, setReviewer] = useState(review.reviewed_by || 'Legal Operations Specialist');
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    setErrorMsg(null);
     try {
       await adjudicateReview(review.id, {
         human_status: status,
@@ -29,8 +31,8 @@ export const HumanReviewModal: React.FC<HumanReviewModalProps> = ({ review, isOp
       });
       onSuccess();
       onClose();
-    } catch (err) {
-      alert('Failed to record adjudication decision.');
+    } catch (err: any) {
+      setErrorMsg(err.response?.data?.detail || 'Failed to record adjudication decision.');
     } finally {
       setLoading(false);
     }
@@ -50,6 +52,11 @@ export const HumanReviewModal: React.FC<HumanReviewModalProps> = ({ review, isOp
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 mt-4 text-sm">
+          {errorMsg && (
+            <div className="bg-red-950/40 border border-red-500/30 rounded-lg p-2.5 text-xs text-red-300">
+              {errorMsg}
+            </div>
+          )}
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1">Human Decision Status</label>
             <select

@@ -4,11 +4,13 @@ from database import get_db
 from models.database_models import Review, PolicyRule, ProhibitedTerm, HumanReviewLog
 from services.report_generator import ReportGenerator
 from services.policy_engine import PolicyEngine
+from services.document_parser import DocumentParser
+from services.security import get_active_company_id
 
 router = APIRouter(prefix="/reports", tags=["Reports & Export"])
 
 def _assemble_report_payload(review: Review, db: Session) -> dict:
-    rules_db = db.query(PolicyRule).all()
+    rules_db = db.query(PolicyRule).filter(PolicyRule.company_id == review.company_id).all()
     rules = [
         {
             "id": r.id, "name": r.name, "category": r.category,
@@ -17,7 +19,7 @@ def _assemble_report_payload(review: Review, db: Session) -> dict:
         }
         for r in rules_db
     ]
-    prohibited_db = db.query(ProhibitedTerm).all()
+    prohibited_db = db.query(ProhibitedTerm).filter(ProhibitedTerm.company_id == review.company_id).all()
     prohibited_terms = [
         {"id": p.id, "term": p.term, "description": p.description, "severity": p.severity, "is_active": p.is_active}
         for p in prohibited_db
@@ -82,9 +84,12 @@ def _assemble_report_payload(review: Review, db: Session) -> dict:
             "Final decisions must be made by a human reviewer."
         ),
         "overall_status": review.overall_status,
+        "extraction_method": review.extraction_method,
+        "ocr_pages": review.ocr_pages or [],
         "risk_score": review.risk_score,
         "risk_category": review.risk_category,
         "category_scores": review.category_scores or {},
+        "risk_explanation": review.risk_explanation or [],
         "total_clauses": review.total_clauses,
         "match_count": review.match_count,
         "deviation_count": review.deviation_count,
@@ -115,29 +120,39 @@ def _assemble_report_payload(review: Review, db: Session) -> dict:
     }
 
 @router.get("/{review_id}/json")
-def export_json_report(review_id: str, db: Session = Depends(get_db)):
-    review = db.query(Review).filter(Review.id == review_id).first()
+def export_json_report(
+    review_id: str,
+    company_id: str = Depends(get_active_company_id),
+    db: Session = Depends(get_db)
+):
+    review = db.query(Review).filter(Review.id == review_id, Review.company_id == company_id).first()
     if not review:
         raise HTTPException(status_code=404, detail="Review not found")
 
     report_payload = _assemble_report_payload(review, db)
     json_str = ReportGenerator.generate_json_report(report_payload)
+    safe_name = DocumentParser.sanitize_filename(review.filename)
     return Response(
         content=json_str,
         media_type="application/json",
-        headers={"Content-Disposition": f"attachment; filename=Lease_Review_{review.filename}.json"}
+        headers={"Content-Disposition": f'attachment; filename="Lease_Review_{safe_name}.json"'}
     )
 
 @router.get("/{review_id}/pdf")
-def export_pdf_report(review_id: str, db: Session = Depends(get_db)):
-    review = db.query(Review).filter(Review.id == review_id).first()
+def export_pdf_report(
+    review_id: str,
+    company_id: str = Depends(get_active_company_id),
+    db: Session = Depends(get_db)
+):
+    review = db.query(Review).filter(Review.id == review_id, Review.company_id == company_id).first()
     if not review:
         raise HTTPException(status_code=404, detail="Review not found")
 
     report_payload = _assemble_report_payload(review, db)
     pdf_bytes = ReportGenerator.generate_pdf_report(report_payload)
+    safe_name = DocumentParser.sanitize_filename(review.filename)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f"attachment; filename=Lease_Review_{review.filename}.pdf"}
+        headers={"Content-Disposition": f'attachment; filename="Lease_Review_{safe_name}.pdf"'}
     )

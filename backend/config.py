@@ -14,6 +14,13 @@ class Settings(BaseSettings):
     SAMPLE_DIR: Path = BASE_DIR / "sample_data"
     POLICIES_FILE: Path = BASE_DIR / "policies" / "company_standards.json"
     
+    # Security & Auth Settings
+    SECRET_KEY: str = os.getenv("JWT_SECRET_KEY", "ps05-legalops-local-dev-secret-change-in-prod")
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 480
+    DEFAULT_COMPANY_ID: str = "default_org"
+    MAX_UPLOAD_SIZE_BYTES: int = 25 * 1024 * 1024 # 25 MB limit
+
     # LLM Settings
     GEMINI_API_KEY: str = ""
     OPENAI_API_KEY: str = ""

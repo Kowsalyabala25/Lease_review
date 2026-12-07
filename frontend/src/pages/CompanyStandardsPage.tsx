@@ -3,11 +3,12 @@ import { Save, CheckCircle2, Plus, Trash2, ShieldAlert } from 'lucide-react';
 import {
   getCompanyStandards,
   updatePolicyRule,
+  updateRiskWeights,
   createProhibitedTerm,
   updateProhibitedTerm,
   deleteProhibitedTerm,
 } from '../api/client';
-import { CompanyStandards, PolicyRule, ProhibitedTerm, SeverityLevel } from '../types';
+import { CompanyStandards, PolicyRule, ProhibitedTerm, SeverityLevel, RiskWeightConfig } from '../types';
 import { DisclaimerBanner } from '../components/DisclaimerBanner';
 
 export const CompanyStandardsPage: React.FC = () => {
@@ -15,6 +16,7 @@ export const CompanyStandardsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [savingRuleId, setSavingRuleId] = useState<string | null>(null);
   const [savedSuccess, setSavedSuccess] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showAddProhibited, setShowAddProhibited] = useState(false);
   const [newTerm, setNewTerm] = useState('');
   const [newDesc, setNewDesc] = useState('');
@@ -50,6 +52,7 @@ export const CompanyStandardsPage: React.FC = () => {
 
   const handleSaveRule = async (rule: PolicyRule) => {
     setSavingRuleId(rule.id);
+    setErrorMsg(null);
     try {
       await updatePolicyRule(rule.id, {
         min_months: rule.min_months,
@@ -63,10 +66,29 @@ export const CompanyStandardsPage: React.FC = () => {
         is_active: rule.is_active,
       });
       flashSaved('Policy rule updated');
-    } catch (err) {
-      alert('Failed to update rule');
+    } catch (err: any) {
+      setErrorMsg(err.response?.data?.detail || 'Failed to update policy rule.');
     } finally {
       setSavingRuleId(null);
+    }
+  };
+
+  const handleWeightChange = (field: keyof RiskWeightConfig, value: number) => {
+    if (!standards || !standards.risk_weights) return;
+    setStandards({
+      ...standards,
+      risk_weights: { ...standards.risk_weights, [field]: value },
+    });
+  };
+
+  const handleSaveWeights = async () => {
+    if (!standards?.risk_weights) return;
+    setErrorMsg(null);
+    try {
+      await updateRiskWeights(standards.risk_weights);
+      flashSaved('Explainable risk weights saved');
+    } catch (err: any) {
+      setErrorMsg(err.response?.data?.detail || 'Failed to save risk weights.');
     }
   };
 
@@ -132,6 +154,59 @@ export const CompanyStandardsPage: React.FC = () => {
           </span>
         )}
       </div>
+
+      {errorMsg && (
+        <div className="bg-red-950/40 border border-red-500/30 rounded-xl p-3 text-xs text-red-300">
+          {errorMsg}
+        </div>
+      )}
+
+      {/* Configurable Risk Weights */}
+      {standards?.risk_weights && (
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-white uppercase tracking-wider">
+                Configurable Risk Scoring Weights
+              </h2>
+              <p className="text-xs text-slate-400">
+                Customize severity point weights and multipliers used in the 0–100 explainable risk index.
+              </p>
+            </div>
+            <button
+              onClick={handleSaveWeights}
+              className="flex items-center space-x-1.5 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold transition-colors"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>Save Weights</span>
+            </button>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 text-xs">
+            {(
+              [
+                ['CRITICAL', 'Critical Pts', 1],
+                ['HIGH', 'High Pts', 1],
+                ['MEDIUM', 'Medium Pts', 1],
+                ['LOW', 'Low Pts', 1],
+                ['MISSING_MULTIPLIER', 'Missing Mult', 0.1],
+                ['PARTIAL_MULTIPLIER', 'Partial Mult', 0.1],
+                ['AMBIGUOUS_PENALTY', 'Ambiguity Pts', 1],
+              ] as [keyof RiskWeightConfig, string, number][]
+            ).map(([key, label, step]) => (
+              <div key={key} className="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
+                <label className="block text-[11px] text-slate-400 mb-1">{label}</label>
+                <input
+                  type="number"
+                  step={step}
+                  value={standards.risk_weights![key]}
+                  onChange={(e) => handleWeightChange(key, parseFloat(e.target.value) || 0)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white font-semibold"
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Rules Grid */}
       <div className="space-y-4">

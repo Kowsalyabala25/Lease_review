@@ -1,15 +1,18 @@
 ﻿import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { PlusCircle, FileText, CheckCircle2, AlertTriangle, AlertOctagon, HelpCircle, ArrowRight, Zap } from 'lucide-react';
-import { getDashboardMetrics, loadSampleLease } from '../api/client';
-import { DashboardMetrics } from '../types';
+import { PlusCircle, FileText, CheckCircle2, AlertTriangle, AlertOctagon, HelpCircle, ArrowRight, Zap, BarChart3 } from 'lucide-react';
+import { getDashboardMetrics, loadSampleLease, getEvaluationMetrics } from '../api/client';
+import { DashboardMetrics, EvaluationMetrics } from '../types';
 import { StatusBadge } from '../components/StatusBadge';
 import { DisclaimerBanner } from '../components/DisclaimerBanner';
 
 export const DashboardPage: React.FC = () => {
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
+  const [evalMetrics, setEvalMetrics] = useState<EvaluationMetrics | null>(null);
+  const [evalLoading, setEvalLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [sampleLoading, setSampleLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const navigate = useNavigate();
 
   const fetchMetrics = async () => {
@@ -29,19 +32,39 @@ export const DashboardPage: React.FC = () => {
 
   const handleQuickDemo = async (type: 'demo' | 'clean') => {
     setSampleLoading(true);
+    setErrorMsg(null);
     try {
       const review = await loadSampleLease(type);
       navigate(`/reviews/${review.id}`);
-    } catch (err) {
-      alert('Failed to load sample review.');
+    } catch (err: any) {
+      setErrorMsg(err.response?.data?.detail || 'Failed to load sample review.');
     } finally {
       setSampleLoading(false);
+    }
+  };
+
+  const handleRunEvaluation = async () => {
+    setEvalLoading(true);
+    setErrorMsg(null);
+    try {
+      const data = await getEvaluationMetrics();
+      setEvalMetrics(data);
+    } catch (err: any) {
+      setErrorMsg(err.response?.data?.detail || 'Failed to run benchmark evaluation.');
+    } finally {
+      setEvalLoading(false);
     }
   };
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <DisclaimerBanner />
+
+      {errorMsg && (
+        <div className="bg-red-950/40 border border-red-500/30 rounded-xl p-3 text-xs text-red-300">
+          {errorMsg}
+        </div>
+      )}
 
       {/* Header & Quick Action */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -221,6 +244,72 @@ export const DashboardPage: React.FC = () => {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+      </div>
+
+      {/* Live Research Evaluation Benchmark Card */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center space-x-2.5">
+            <div className="p-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20">
+              <BarChart3 className="w-5 h-5 text-indigo-400" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-white">Research Evaluation Benchmark (Live Metrics)</h2>
+              <p className="text-xs text-slate-400">
+                Measures real extraction accuracy, Precision, Recall, F1-score, risk accuracy, and latency on verified ground-truth leases.
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={handleRunEvaluation}
+            disabled={evalLoading}
+            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 text-white rounded-xl text-xs font-bold transition-colors"
+          >
+            {evalLoading ? 'Evaluating...' : 'Run Benchmark Evaluation'}
+          </button>
+        </div>
+
+        {evalMetrics && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+              <span className="text-slate-400 block">Extraction Accuracy</span>
+              <span className="text-lg font-extrabold text-emerald-400">
+                {(evalMetrics.clause_extraction_accuracy * 100).toFixed(1)}%
+              </span>
+            </div>
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+              <span className="text-slate-400 block">Precision</span>
+              <span className="text-lg font-extrabold text-indigo-400">
+                {(evalMetrics.clause_matching_precision * 100).toFixed(1)}%
+              </span>
+            </div>
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+              <span className="text-slate-400 block">Recall</span>
+              <span className="text-lg font-extrabold text-indigo-400">
+                {(evalMetrics.clause_matching_recall * 100).toFixed(1)}%
+              </span>
+            </div>
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+              <span className="text-slate-400 block">F1-Score</span>
+              <span className="text-lg font-extrabold text-teal-400">
+                {(evalMetrics.clause_matching_f1 * 100).toFixed(1)}%
+              </span>
+            </div>
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+              <span className="text-slate-400 block">Risk Accuracy</span>
+              <span className="text-lg font-extrabold text-emerald-400">
+                {(evalMetrics.risk_classification_accuracy * 100).toFixed(1)}%
+              </span>
+            </div>
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+              <span className="text-slate-400 block">Avg Latency</span>
+              <span className="text-lg font-extrabold text-white">
+                {evalMetrics.avg_processing_time_ms} ms
+              </span>
+            </div>
           </div>
         )}
       </div>

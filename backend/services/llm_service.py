@@ -16,6 +16,7 @@ class LLMService:
         prohibited_terms: List[Dict[str, Any]]
     ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], str]:
         full_text = parsed_doc.get("raw_text", "")
+        pages = parsed_doc.get("pages", [])
 
         if settings.GEMINI_API_KEY and len(settings.GEMINI_API_KEY.strip()) > 5:
             try:
@@ -32,7 +33,7 @@ class LLMService:
                 llm_findings = data.get("findings", [])
                 llm_signer_summary = data.get("signer_summary", [])
                 llm_status = data.get("overall_status", "REVIEW REQUIRED")
-                return cls._post_process_llm_results(llm_findings, llm_signer_summary, llm_status, clauses, rules, prohibited_terms, full_text)
+                return cls._post_process_llm_results(llm_findings, llm_signer_summary, llm_status, clauses, rules, prohibited_terms, full_text, pages)
             except Exception as e:
                 logger.warning(f"Gemini LLM call failed: {e}. Utilizing built-in grounded Policy Engine.")
 
@@ -55,11 +56,11 @@ class LLMService:
                 llm_findings = data.get("findings", [])
                 llm_signer_summary = data.get("signer_summary", [])
                 llm_status = data.get("overall_status", "REVIEW REQUIRED")
-                return cls._post_process_llm_results(llm_findings, llm_signer_summary, llm_status, clauses, rules, prohibited_terms, full_text)
+                return cls._post_process_llm_results(llm_findings, llm_signer_summary, llm_status, clauses, rules, prohibited_terms, full_text, pages)
             except Exception as e:
                 logger.warning(f"OpenAI LLM call failed: {e}. Utilizing built-in grounded Policy Engine.")
 
-        return PolicyEngine.evaluate_rules(clauses, rules, prohibited_terms, full_text)
+        return PolicyEngine.evaluate_rules(clauses, rules, prohibited_terms, full_text, pages)
 
     @classmethod
     def _build_prompt(cls, clauses: List[Dict[str, Any]], rules: List[Dict[str, Any]], prohibited_terms: List[Dict[str, Any]], full_text: str) -> str:
@@ -123,9 +124,11 @@ Respond ONLY with valid JSON in this exact structure:
         clauses: List[Dict[str, Any]],
         rules: List[Dict[str, Any]],
         prohibited_terms: List[Dict[str, Any]],
-        full_text: str
+        full_text: str,
+        pages: List[Dict[str, Any]] = None
     ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], str]:
         from services.evidence_validator import EvidenceValidator
+        from services.semantic_matcher import SemanticMatcher
         import uuid
 
         processed_findings = []
@@ -139,9 +142,16 @@ Respond ONLY with valid JSON in this exact structure:
                 f_copy["is_evidence_verified"] = True
                 f_copy["evidence_match_score"] = 1.0
                 f_copy["verification_note"] = "Confirmed missing from document text"
+                f_copy["compliance_level"] = "MISSING"
+                f_copy["confidence_score"] = 0.92
+                f_copy["is_ambiguous"] = False
+                f_copy["ambiguous_phrases"] = []
+                f_copy["needs_human_review"] = True
                 processed_findings.append(f_copy)
             else:
-                is_ver, score, note = EvidenceValidator.verify_evidence(f_copy.get("exact_quote", ""), full_text)
+                is_ver, score, note, verified_page = EvidenceValidator.verify_with_page(
+                    f_copy.get("exact_quote", ""), full_text, pages
+                )
                 if not is_ver:
                     # Evidence-First requirement: reject unverified/hallucinated findings
                     logger.warning(f"Rejected unverified LLM finding '{f_copy.get('clause_name')}': {note}")
@@ -149,13 +159,24 @@ Respond ONLY with valid JSON in this exact structure:
                 f_copy["is_evidence_verified"] = True
                 f_copy["evidence_match_score"] = score
                 f_copy["verification_note"] = note
+                if verified_page is not None:
+                    f_copy["page_number"] = verified_page
+                ambig = SemanticMatcher.detect_ambiguous_wording(f_copy.get("exact_quote", ""))
+                conf, needs_hr = SemanticMatcher.score_finding_confidence(
+                    f_copy.get("finding_type", "MATCH"), score, 0.5, len(ambig)
+                )
+                f_copy["is_ambiguous"] = len(ambig) > 0
+                f_copy["ambiguous_phrases"] = ambig
+                f_copy["confidence_score"] = conf
+                f_copy["needs_human_review"] = needs_hr
+                f_copy.setdefault("compliance_level", "FULL" if f_copy.get("finding_type") == "MATCH" else "NON_COMPLIANT")
                 processed_findings.append(f_copy)
 
         if not processed_findings:
-            return PolicyEngine.evaluate_rules(clauses, rules, prohibited_terms, full_text)
+            return PolicyEngine.evaluate_rules(clauses, rules, prohibited_terms, full_text, pages)
 
         # Ensure deterministic policy coverage for MISSING protections and custom Prohibited Terms
-        engine_findings, _, _ = PolicyEngine.evaluate_rules(clauses, rules, prohibited_terms, full_text)
+        engine_findings, _, _ = PolicyEngine.evaluate_rules(clauses, rules, prohibited_terms, full_text, pages)
         existing_names = {f.get("clause_name", "").lower() for f in processed_findings}
         for ef in engine_findings:
             if ef["finding_type"] == "MISSING" or ef.get("category") == "Prohibited Term":

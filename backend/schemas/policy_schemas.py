@@ -61,7 +61,17 @@ class ProhibitedTermResponse(ProhibitedTermBase):
     model_config = ConfigDict(from_attributes=True)
     updated_at: Optional[datetime] = None
 
+class RiskWeightConfigSchema(BaseModel):
+    CRITICAL: int = 35
+    HIGH: int = 20
+    MEDIUM: int = 10
+    LOW: int = 5
+    MISSING_MULTIPLIER: float = 1.2
+    PARTIAL_MULTIPLIER: float = 0.5
+    AMBIGUOUS_PENALTY: int = 5
+
 class CompanyStandardsResponse(BaseModel):
     rules: List[PolicyRuleResponse]
     prohibited_terms: List[ProhibitedTermResponse]
-    version: str = "1.0"
+    risk_weights: RiskWeightConfigSchema = Field(default_factory=RiskWeightConfigSchema)
+    version: str = "1.1"

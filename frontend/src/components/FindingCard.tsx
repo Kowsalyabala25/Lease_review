@@ -35,6 +35,7 @@ export const FindingCard: React.FC<FindingCardProps> = ({ finding, reviewId, onU
   const [rationale, setRationale] = useState(finding.human_override_comment || '');
   const [reviewerName, setReviewerName] = useState(finding.resolved_by || 'Legal Operations Specialist');
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const submitAdjudication = async (
     chosenAction: HumanFindingAction,
@@ -42,6 +43,7 @@ export const FindingCard: React.FC<FindingCardProps> = ({ finding, reviewId, onU
     chosenSeverity?: SeverityLevel
   ) => {
     setLoading(true);
+    setErrorMsg(null);
     try {
       await adjudicateFinding(reviewId, finding.id, {
         action: chosenAction,
@@ -51,8 +53,8 @@ export const FindingCard: React.FC<FindingCardProps> = ({ finding, reviewId, onU
       });
       setOverrideOpen(false);
       if (onUpdate) onUpdate();
-    } catch (err) {
-      alert('Failed to save adjudication action.');
+    } catch (err: any) {
+      setErrorMsg(err.response?.data?.detail || 'Failed to save adjudication action.');
     } finally {
       setLoading(false);
     }
@@ -101,6 +103,16 @@ export const FindingCard: React.FC<FindingCardProps> = ({ finding, reviewId, onU
             <div className="flex flex-wrap items-center gap-2">
               <h4 className="text-base font-semibold text-white">{finding.clause_name}</h4>
               <SeverityBadge severity={finding.severity} />
+              {finding.compliance_level === 'PARTIAL' && (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-orange-500/20 text-orange-300 border border-orange-500/30">
+                  PARTIAL COMPLIANCE
+                </span>
+              )}
+              {finding.needs_human_review && (
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                  Confidence {Math.round((finding.confidence_score ?? 1) * 100)}% • Review Flagged
+                </span>
+              )}
               <span className="text-xs text-slate-400">({finding.category})</span>
             </div>
             {finding.page_number && (
@@ -184,6 +196,25 @@ export const FindingCard: React.FC<FindingCardProps> = ({ finding, reviewId, onU
             <span className="text-xs font-semibold text-slate-300 block mb-1">Plain Language Explanation</span>
             <p className="text-slate-200 text-xs leading-relaxed">{finding.plain_explanation}</p>
           </div>
+
+          {finding.is_ambiguous && finding.ambiguous_phrases?.length > 0 && (
+            <div className="bg-amber-950/25 border border-amber-500/30 rounded-lg p-2.5 space-y-1">
+              <span className="text-xs font-semibold text-amber-300 block">
+                Ambiguous Wording Detected (Confidence-Based Review)
+              </span>
+              {finding.ambiguous_phrases.map((ap, i) => (
+                <p key={i} className="text-xs text-amber-200/90">
+                  <span className="font-mono font-bold">"{ap.phrase}"</span> — {ap.reason}
+                </p>
+              ))}
+            </div>
+          )}
+
+          {errorMsg && (
+            <div className="bg-red-950/40 border border-red-500/30 rounded-lg p-2 text-xs text-red-300">
+              {errorMsg}
+            </div>
+          )}
 
           {/* Recommended Action */}
           <div className="bg-indigo-950/20 border border-indigo-500/20 rounded-lg p-2.5">

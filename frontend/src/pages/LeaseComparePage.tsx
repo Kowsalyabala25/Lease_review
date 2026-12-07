@@ -12,6 +12,7 @@ export const LeaseComparePage: React.FC = () => {
   const [comparison, setComparison] = useState<LeaseComparisonResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [initLoading, setInitLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const loadList = async () => {
     try {
@@ -38,11 +39,12 @@ export const LeaseComparePage: React.FC = () => {
   const handleCompare = async (firstId = v1Id, secondId = v2Id) => {
     if (!firstId || !secondId) return;
     setLoading(true);
+    setErrorMsg(null);
     try {
       const res = await compareLeases(firstId, secondId);
       setComparison(res);
-    } catch (err) {
-      alert('Failed to compare selected lease versions.');
+    } catch (err: any) {
+      setErrorMsg(err.response?.data?.detail || 'Failed to compare selected lease versions.');
     } finally {
       setLoading(false);
     }
@@ -50,6 +52,7 @@ export const LeaseComparePage: React.FC = () => {
 
   const handleQuickDemoCompare = async () => {
     setLoading(true);
+    setErrorMsg(null);
     try {
       const v1 = await loadSampleLease('demo');
       const v2 = await loadSampleLease('clean');
@@ -58,8 +61,8 @@ export const LeaseComparePage: React.FC = () => {
       setV2Id(v2.id);
       const res = await compareLeases(v1.id, v2.id);
       setComparison(res);
-    } catch (err) {
-      alert('Failed to run V1 vs V2 demo comparison.');
+    } catch (err: any) {
+      setErrorMsg(err.response?.data?.detail || 'Failed to run V1 vs V2 demo comparison.');
     } finally {
       setLoading(false);
     }
@@ -150,6 +153,12 @@ export const LeaseComparePage: React.FC = () => {
       </div>
 
       {/* Comparison Results */}
+      {errorMsg && (
+        <div className="bg-red-950/40 border border-red-500/30 rounded-xl p-3 text-xs text-red-300">
+          {errorMsg}
+        </div>
+      )}
+
       {comparison && (
         <div className="space-y-6">
           {/* Executive Summary Banner */}
@@ -270,6 +279,72 @@ export const LeaseComparePage: React.FC = () => {
               </table>
             </div>
           </div>
+
+          {/* Clause-Level Added / Removed / Modified Text Diff */}
+          {comparison.clause_diffs && comparison.clause_diffs.length > 0 && (
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+              <div className="p-5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-bold text-white">Clause-Level Redline Diff (V1 → V2 Text Changes)</h3>
+                  <p className="text-xs text-slate-400">
+                    Highlighted additions, removals, and word-level modifications across lease sections
+                  </p>
+                </div>
+                <div className="flex items-center space-x-2 text-[11px] font-bold">
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                    +{comparison.added_clauses_count ?? 0} Added
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-red-500/15 text-red-300 border border-red-500/30">
+                    -{comparison.removed_clauses_count ?? 0} Removed
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                    ~{comparison.modified_clauses_count ?? 0} Modified
+                  </span>
+                </div>
+              </div>
+
+              <div className="divide-y divide-slate-800/80">
+                {comparison.clause_diffs.map((cd, i) => {
+                  const tagCls =
+                    cd.change_type === 'ADDED'
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                      : cd.change_type === 'REMOVED'
+                      ? 'bg-red-500/20 text-red-300 border-red-500/30'
+                      : cd.change_type === 'MODIFIED'
+                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                      : 'bg-slate-800 text-slate-400 border-slate-700';
+
+                  return (
+                    <div key={`${cd.clause_title}-${i}`} className="p-4 space-y-2 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-white">{cd.clause_title}</span>
+                        <span className={`px-2 py-0.5 rounded border text-[10px] font-bold ${tagCls}`}>
+                          {cd.change_type}
+                        </span>
+                      </div>
+                      <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 font-mono text-[11px] leading-relaxed">
+                        {cd.highlighted_diff.map((seg, sIdx) =>
+                          seg.op === 'add' ? (
+                            <span key={sIdx} className="bg-emerald-500/25 text-emerald-200 px-1 rounded mx-0.5">
+                              {seg.text}{' '}
+                            </span>
+                          ) : seg.op === 'del' ? (
+                            <span key={sIdx} className="bg-red-500/25 text-red-300 line-through px-1 rounded mx-0.5">
+                              {seg.text}{' '}
+                            </span>
+                          ) : (
+                            <span key={sIdx} className="text-slate-300">
+                              {seg.text}{' '}
+                            </span>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

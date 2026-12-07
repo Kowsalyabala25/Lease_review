@@ -35,14 +35,23 @@ class ClauseSplitter:
         pages = parsed_doc.get("pages", [])
         
         line_page_map = {}
+        all_lines: List[str] = []
         curr_line = 1
-        for page in pages:
-            p_num = page["page_number"]
-            for l in page["lines"]:
-                line_page_map[curr_line] = p_num
-                curr_line += 1
+        if pages:
+            for page in pages:
+                p_num = page["page_number"]
+                p_lines = page.get("lines") or [l.strip() for l in (page.get("text") or "").splitlines() if l.strip()]
+                for l in p_lines:
+                    l_clean = l.strip()
+                    if l_clean:
+                        all_lines.append(l_clean)
+                        line_page_map[curr_line] = p_num
+                        curr_line += 1
+        else:
+            all_lines = [l.strip() for l in raw_text.splitlines() if l.strip()]
+            for i in range(1, len(all_lines) + 1):
+                line_page_map[i] = 1
 
-        all_lines = [l.strip() for l in raw_text.splitlines() if l.strip()]
         if not all_lines:
             return []
 

@@ -1,7 +1,7 @@
 ﻿import React, { useEffect, useState } from 'react';
 import { useParams, useSearchParams, Link } from 'react-router-dom';
-import { ArrowLeft, ShieldCheck, CheckCircle2, AlertCircle, HelpCircle } from 'lucide-react';
-import { getReview, getReviewClauses } from '../api/client';
+import { ArrowLeft, ShieldCheck, CheckCircle2, AlertCircle, HelpCircle, FileText, Eye } from 'lucide-react';
+import { getReview, getReviewClauses, fetchDocumentBlobUrl } from '../api/client';
 import { Review, ExtractedClause, Finding } from '../types';
 import { DisclaimerBanner } from '../components/DisclaimerBanner';
 import { StatusBadge } from '../components/StatusBadge';
@@ -83,9 +83,12 @@ export const ClauseViewerPage: React.FC = () => {
   const [review, setReview] = useState<Review | null>(null);
   const [clauses, setClauses] = useState<ExtractedClause[]>([]);
   const [selectedClause, setSelectedClause] = useState<ExtractedClause | null>(null);
+  const [viewMode, setViewMode] = useState<'CLAUSES' | 'PDF'>('CLAUSES');
+  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let activeBlob: string | null = null;
     const load = async () => {
       if (!reviewId) return;
       try {
@@ -101,6 +104,15 @@ export const ClauseViewerPage: React.FC = () => {
         } else if (clauseData.length > 0) {
           setSelectedClause(clauseData[0]);
         }
+        if (revData.file_type === 'pdf') {
+          try {
+            const url = await fetchDocumentBlobUrl(reviewId);
+            activeBlob = url;
+            setPdfBlobUrl(url);
+          } catch {
+            // Optional preview fallback if original file missing
+          }
+        }
       } catch (err) {
         console.error(err);
       } finally {
@@ -108,6 +120,9 @@ export const ClauseViewerPage: React.FC = () => {
       }
     };
     load();
+    return () => {
+      if (activeBlob) URL.revokeObjectURL(activeBlob);
+    };
   }, [reviewId, initialClauseId]);
 
   if (loading) {
@@ -136,14 +151,56 @@ export const ClauseViewerPage: React.FC = () => {
           <div>
             <h2 className="text-lg font-bold text-white">{review.filename} — Evidence Grounding Viewer</h2>
             <p className="text-xs text-slate-400">
-              Inspect extracted clauses with inline highlighted verbatim quotes and verified page numbers
+              Inspect extracted clauses with inline highlighted verbatim quotes, verified page numbers, and PDF preview
             </p>
           </div>
         </div>
-        <StatusBadge status={review.overall_status} size="sm" />
+        <div className="flex items-center space-x-2">
+          <div className="flex bg-slate-950 border border-slate-800 rounded-xl p-1 text-xs font-semibold">
+            <button
+              onClick={() => setViewMode('CLAUSES')}
+              className={`flex items-center space-x-1 px-3 py-1 rounded-lg transition-colors ${
+                viewMode === 'CLAUSES' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Clause Evidence</span>
+            </button>
+            <button
+              onClick={() => setViewMode('PDF')}
+              className={`flex items-center space-x-1 px-3 py-1 rounded-lg transition-colors ${
+                viewMode === 'PDF' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Document Preview</span>
+            </button>
+          </div>
+          <StatusBadge status={review.overall_status} size="sm" />
+        </div>
       </div>
 
-      {/* Dual Pane Viewer */}
+      {viewMode === 'PDF' ? (
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-sm">
+          {review.file_type === 'pdf' && pdfBlobUrl ? (
+            <iframe
+              src={pdfBlobUrl}
+              title="Original Lease PDF Preview"
+              className="w-full h-[750px] rounded-xl border border-slate-800 bg-white"
+            />
+          ) : (
+            <div className="space-y-3 p-4">
+              <div className="text-xs text-slate-400">
+                Original file format is <span className="font-bold text-white">{review.file_type.toUpperCase()}</span> — showing complete extracted multi-page text below:
+              </div>
+              <pre className="bg-slate-950 border border-slate-800 rounded-xl p-4 text-xs font-mono text-slate-200 whitespace-pre-wrap max-h-[680px] overflow-y-auto leading-relaxed">
+                {clauses.map((c) => `[Page ${c.start_page}] ${c.raw_text}`).join('\n\n')}
+              </pre>
+            </div>
+          )}
+        </div>
+      ) : (
+      /* Dual Pane Viewer */
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6 min-h-[600px]">
         {/* Left Column: Clause Index */}
         <div className="md:col-span-4 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2 overflow-y-auto max-h-[750px]">
@@ -298,6 +355,7 @@ export const ClauseViewerPage: React.FC = () => {
           )}
         </div>
       </div>
+      )}
     </div>
   );
 };

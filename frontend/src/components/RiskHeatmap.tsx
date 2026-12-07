@@ -1,17 +1,19 @@
 import React from 'react';
 import { Flame, ShieldCheck, AlertTriangle, AlertOctagon, Activity } from 'lucide-react';
-import { RiskCategory } from '../types';
+import { RiskCategory, RiskExplanationItem } from '../types';
 
 interface RiskHeatmapProps {
   riskScore: number;
   riskCategory: RiskCategory;
   categoryScores: Record<string, number>;
+  riskExplanation?: RiskExplanationItem[];
 }
 
 export const RiskHeatmap: React.FC<RiskHeatmapProps> = ({
   riskScore,
   riskCategory,
   categoryScores,
+  riskExplanation = [],
 }) => {
   const scoreColor =
     riskScore >= 70
@@ -152,6 +154,28 @@ export const RiskHeatmap: React.FC<RiskHeatmapProps> = ({
           )}
         </div>
       </div>
+
+      {riskExplanation && riskExplanation.length > 0 && (
+        <div className="pt-4 border-t border-slate-800 space-y-2">
+          <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider block">
+            Explainable Risk Score Contributions
+          </span>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            {riskExplanation.map((exp, idx) => (
+              <div
+                key={idx}
+                className="flex items-center justify-between bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2 text-xs"
+              >
+                <div className="min-w-0 pr-2">
+                  <div className="font-semibold text-white truncate">{exp.clause_name}</div>
+                  <div className="text-[11px] text-slate-400 truncate">{exp.reason}</div>
+                </div>
+                <span className="font-bold text-rose-400 shrink-0">+{exp.points} pts</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

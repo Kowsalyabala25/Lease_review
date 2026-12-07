@@ -8,6 +8,7 @@ export const NewReviewPage: React.FC = () => {
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [progressStep, setProgressStep] = useState<string>('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [llmStatus, setLlmStatus] = useState<{ gemini: boolean; openai: boolean } | null>(null);
   const navigate = useNavigate();
 
@@ -28,29 +29,31 @@ export const NewReviewPage: React.FC = () => {
     if (!file) return;
 
     setLoading(true);
-    setProgressStep('Extracting document text & page layout...');
+    setErrorMsg(null);
+    setProgressStep('Extracting document text & running OCR if scanned...');
     
     try {
-      setTimeout(() => setProgressStep('Segmenting clauses & identifying sections...'), 800);
-      setTimeout(() => setProgressStep('Comparing clauses against Company Standards...'), 1600);
-      setTimeout(() => setProgressStep('Validating evidence grounding & missing protections...'), 2400);
+      setTimeout(() => setProgressStep('Segmenting multi-page clauses & semantic matching...'), 800);
+      setTimeout(() => setProgressStep('Computing explainable risk score & policy matrix...'), 1600);
+      setTimeout(() => setProgressStep('Validating evidence quotes & exact page numbers...'), 2400);
 
       const review = await uploadLease(file);
       navigate(`/reviews/${review.id}`);
     } catch (err: any) {
-      alert(err.response?.data?.detail || 'Failed to analyze lease document.');
+      setErrorMsg(err.response?.data?.detail || 'Failed to analyze lease document.');
       setLoading(false);
     }
   };
 
   const handleSampleClick = async (sampleType: 'demo' | 'clean') => {
     setLoading(true);
+    setErrorMsg(null);
     setProgressStep('Loading test sample lease agreement...');
     try {
       const review = await loadSampleLease(sampleType);
       navigate(`/reviews/${review.id}`);
-    } catch (err) {
-      alert('Failed to load sample.');
+    } catch (err: any) {
+      setErrorMsg(err.response?.data?.detail || 'Failed to load sample.');
       setLoading(false);
     }
   };
@@ -88,6 +91,12 @@ export const NewReviewPage: React.FC = () => {
       </div>
 
       {/* Main Upload Box */}
+      {errorMsg && (
+        <div className="bg-red-950/40 border border-red-500/30 rounded-xl p-3 text-xs text-red-300">
+          {errorMsg}
+        </div>
+      )}
+
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-xl">
         <form onSubmit={handleUploadSubmit} className="space-y-6">
           <div className="border-2 border-dashed border-slate-700 hover:border-indigo-500/60 transition-colors rounded-2xl p-8 text-center bg-slate-950/40">

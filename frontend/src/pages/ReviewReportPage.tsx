@@ -1,7 +1,7 @@
 ﻿import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { Download, UserCheck, ArrowLeft, Calendar, Layers, GitCompare, ShieldAlert, Table2, Clock, ListChecks } from 'lucide-react';
-import { getReview, getExportUrl, getAuditTrail } from '../api/client';
+import { Download, UserCheck, ArrowLeft, Calendar, Layers, GitCompare, Table2, Clock, ListChecks, MessageSquareText, ScanText } from 'lucide-react';
+import { getReview, downloadReportWithAuth, getAuditTrail } from '../api/client';
 import { Review, HumanReviewLog } from '../types';
 import { StatusBadge } from '../components/StatusBadge';
 import { DisclaimerBanner } from '../components/DisclaimerBanner';
@@ -12,13 +12,14 @@ import { HumanReviewModal } from '../components/HumanReviewModal';
 import { RiskHeatmap } from '../components/RiskHeatmap';
 import { ComparisonTable } from '../components/ComparisonTable';
 import { AuditTrailTimeline } from '../components/AuditTrailTimeline';
+import { LeaseQAPanel } from '../components/LeaseQAPanel';
 
 export const ReviewReportPage: React.FC = () => {
   const { reviewId } = useParams<{ reviewId: string }>();
   const [review, setReview] = useState<Review | null>(null);
   const [auditLogs, setAuditLogs] = useState<HumanReviewLog[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'FINDINGS' | 'MATRIX' | 'AUDIT'>('FINDINGS');
+  const [activeTab, setActiveTab] = useState<'FINDINGS' | 'MATRIX' | 'QA' | 'AUDIT'>('FINDINGS');
   const [filterType, setFilterType] = useState<'ALL' | 'DEVIATIONS' | 'MISSING' | 'MATCHES' | 'HIGH_RISK'>('ALL');
   const [adjudicateOpen, setAdjudicateOpen] = useState(false);
 
@@ -94,6 +95,21 @@ export const ReviewReportPage: React.FC = () => {
             <span>Format: {review.file_type.toUpperCase()}</span>
             <span>•</span>
             <span>Est. Pages: {review.page_count}</span>
+            {review.extraction_method && (
+              <>
+                <span>•</span>
+                <span className="inline-flex items-center space-x-1 text-teal-300 font-medium">
+                  <ScanText className="w-3.5 h-3.5" />
+                  <span>
+                    {review.extraction_method === 'ocr'
+                      ? `OCR Extracted (Pages ${(review.ocr_pages || []).join(', ')})`
+                      : review.extraction_method === 'hybrid'
+                      ? `Hybrid Native + OCR (Pages ${(review.ocr_pages || []).join(', ')})`
+                      : 'Native Text'}
+                  </span>
+                </span>
+              </>
+            )}
             <span>•</span>
             <Link
               to={`/reviews/${review.id}/viewer`}
@@ -123,25 +139,21 @@ export const ReviewReportPage: React.FC = () => {
             <span>Human Decision</span>
           </button>
 
-          <a
-            href={getExportUrl(review.id, 'pdf')}
-            target="_blank"
-            rel="noreferrer"
+          <button
+            onClick={() => downloadReportWithAuth(review.id, 'pdf', review.filename)}
             className="flex items-center space-x-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold border border-slate-700 transition-colors"
           >
             <Download className="w-4 h-4 text-red-400" />
             <span>Export PDF</span>
-          </a>
+          </button>
 
-          <a
-            href={getExportUrl(review.id, 'json')}
-            target="_blank"
-            rel="noreferrer"
+          <button
+            onClick={() => downloadReportWithAuth(review.id, 'json', review.filename)}
             className="flex items-center space-x-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold border border-slate-700 transition-colors"
           >
             <Download className="w-4 h-4 text-emerald-400" />
             <span>Export JSON</span>
-          </a>
+          </button>
         </div>
       </div>
 
@@ -172,6 +184,7 @@ export const ReviewReportPage: React.FC = () => {
         riskScore={review.risk_score || 0}
         riskCategory={review.risk_category || 'LOW'}
         categoryScores={review.category_scores || {}}
+        riskExplanation={review.risk_explanation || []}
       />
 
       {/* Signer-Friendly 3-4 Key Points Summary */}
@@ -201,6 +214,18 @@ export const ReviewReportPage: React.FC = () => {
         >
           <Table2 className="w-4 h-4" />
           <span>Standard vs. Agreement Matrix ({review.comparison_matrix?.length || 0})</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('QA')}
+          className={`flex items-center space-x-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
+            activeTab === 'QA'
+              ? 'bg-teal-600 text-white shadow-sm'
+              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+          }`}
+        >
+          <MessageSquareText className="w-4 h-4" />
+          <span>Ask AI (Grounded Q&A)</span>
         </button>
 
         <button
@@ -293,6 +318,10 @@ export const ReviewReportPage: React.FC = () => {
 
       {activeTab === 'MATRIX' && (
         <ComparisonTable matrix={review.comparison_matrix || []} />
+      )}
+
+      {activeTab === 'QA' && (
+        <LeaseQAPanel reviewId={review.id} />
       )}
 
       {activeTab === 'AUDIT' && (

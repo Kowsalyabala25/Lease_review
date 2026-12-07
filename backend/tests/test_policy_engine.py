@@ -95,10 +95,10 @@ def test_risk_score_calculation_and_unverified_exclusion():
         {"finding_type": "MATCH", "severity": "LOW", "category": "Maintenance & Repairs", "clause_name": "Maintenance", "is_evidence_verified": True},
     ]
     score, risk_cat, cat_scores = PolicyEngine.calculate_risk_score(findings)
-    assert score == 55  # 35 (CRITICAL) + 20 (MISSING HIGH); unverified ignored, MATCH ignored
+    assert score == 59  # 35 (CRITICAL) + 24 (MISSING HIGH * 1.2x); unverified & MATCH ignored
     assert risk_cat == "ELEVATED"
     assert cat_scores["Prohibited Terms"] == 35
-    assert cat_scores["Financial"] == 20
+    assert cat_scores["Financial"] == 24
 
 def test_custom_prohibited_term_and_comparison_matrix():
     custom_text = """SECTION 1: DISPUTE RESOLUTION
@@ -116,3 +116,33 @@ Tenant shall deposit two (2) months' base rent, and Landlord shall return the se
 
     matrix = PolicyEngine.generate_comparison_matrix(findings, rules, custom_prohibited)
     assert any(item["policy_name"] == "Prohibited: Binding Arbitration" and item["status"] == "PROHIBITED" for item in matrix)
+
+def test_semantic_matching_partial_compliance_and_ambiguity():
+    from services.semantic_matcher import SemanticMatcher
+
+    sem_text = """ARTICLE II: EARNEST SURETY RETAINER
+Tenant shall provide a non-refundable earnest surety deposit equal to two (2) months' base rent. Landlord shall return the deposit within thirty (30) days.
+ARTICLE III: UPKEEP
+Landlord shall maintain roof and structural systems within a reasonable time as landlord deems appropriate."""
+    parsed_doc = {"raw_text": sem_text, "pages": [{"page_number": 1, "lines": sem_text.splitlines()}]}
+    clauses = ClauseSplitter.split(parsed_doc)
+
+    findings, _, _ = PolicyEngine.evaluate_rules(clauses, rules, [], sem_text, parsed_doc["pages"])
+    dep = next(f for f in findings if "Security Deposit" in f["clause_name"])
+    assert dep["compliance_level"] == "PARTIAL"
+    assert dep["finding_type"] == "DEVIATION"
+
+    maint = next(f for f in findings if "Maintenance" in f["clause_name"])
+    assert maint["is_ambiguous"] is True
+    assert any(p["phrase"] == "reasonable time" for p in maint["ambiguous_phrases"])
+    assert maint["needs_human_review"] is True
+
+    score, cat, _, explanation = PolicyEngine.calculate_explainable_risk_score(
+        findings, {"MEDIUM": 10, "PARTIAL_MULTIPLIER": 0.5, "AMBIGUOUS_PENALTY": 6}
+    )
+    assert score == 11  # 5 (partial MEDIUM) + 6 (ambiguous MATCH)
+    assert cat == "LOW"
+    assert len(explanation) == 2
+
+    ambig = SemanticMatcher.detect_ambiguous_wording("Landlord may act in its sole discretion.")
+    assert len(ambig) == 1

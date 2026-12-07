@@ -2,6 +2,7 @@
 import uuid
 from typing import List, Dict, Any, Tuple, Optional
 from services.evidence_validator import EvidenceValidator
+from services.semantic_matcher import SemanticMatcher
 
 WORD_TO_NUM = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
@@ -24,7 +25,7 @@ class PolicyEngine:
         m_direct = re.findall(r"\b(\d+(?:\.\d+)?)\s*(?:month|months)", text_clean)
         months.extend([float(m) for m in m_direct])
         for word, val in WORD_TO_NUM.items():
-            if re.search(rf"\b{word}\s*(?:\(\d+\)\s*)?(?:month|months)", text_clean):
+            if re.search(rf"(?<!-)\b{word}\s*(?:\(\d+\)\s*)?(?:month|months)", text_clean):
                 months.append(float(val))
 
         # Days specifically tied to notice / non-renewal
@@ -42,7 +43,7 @@ class PolicyEngine:
         days.extend([int(d) for d in d_direct])
 
         for word, val in WORD_TO_NUM.items():
-            if re.search(rf"\b{word}\s*(?:\(\d+\)\s*)?(?:calendar\s+|business\s+)?days?", text_clean):
+            if re.search(rf"(?<!-)\b{word}\s*(?:\(\d+\)\s*)?(?:calendar\s+|business\s+)?days?", text_clean):
                 days.append(int(val))
 
         dollars = [float(d.replace(",", "")) for d in re.findall(r"\$\s*([0-9,]+(?:\.\d{2})?)", text)]
@@ -55,9 +56,25 @@ class PolicyEngine:
         }
 
 
+    DEFAULT_RISK_WEIGHTS = {
+        "CRITICAL": 35,
+        "HIGH": 20,
+        "MEDIUM": 10,
+        "LOW": 5,
+        "MISSING_MULTIPLIER": 1.2,
+        "PARTIAL_MULTIPLIER": 0.5,
+        "AMBIGUOUS_PENALTY": 5,
+    }
+
     @classmethod
-    def calculate_risk_score(cls, findings: List[Dict[str, Any]]) -> Tuple[int, str, Dict[str, int]]:
-        total_score = 0
+    def calculate_explainable_risk_score(
+        cls,
+        findings: List[Dict[str, Any]],
+        risk_weights: Optional[Dict[str, Any]] = None
+    ) -> Tuple[int, str, Dict[str, int], List[Dict[str, Any]]]:
+        weights = {**cls.DEFAULT_RISK_WEIGHTS, **(risk_weights or {})}
+        total_score = 0.0
+        explanation: List[Dict[str, Any]] = []
         cat_scores: Dict[str, int] = {
             "Financial": 0,
             "Term & Termination": 0,
@@ -70,17 +87,54 @@ class PolicyEngine:
             f_type = f.get("finding_type", "MATCH")
             sev = f.get("severity", "LOW").upper()
             cat = f.get("category", "General")
-            
+            comp_level = f.get("compliance_level", "FULL")
+            is_ambig = bool(f.get("is_ambiguous", False))
+
             target_cat = "Prohibited Terms" if "Prohibited" in cat or "Prohibited" in f.get("clause_name", "") else cat
             if target_cat not in cat_scores:
                 cat_scores[target_cat] = 0
 
             if f_type in ["DEVIATION", "MISSING"] and (f_type == "MISSING" or f.get("is_evidence_verified", True)):
-                pts = 35 if sev == "CRITICAL" else 20 if sev == "HIGH" else 10 if sev == "MEDIUM" else 5
-                total_score += pts
-                cat_scores[target_cat] = cat_scores.get(target_cat, 0) + pts
+                base_pts = float(weights.get(sev, 5))
+                reason_parts = [f"{sev} {f_type}"]
 
-        capped_score = min(100, total_score)
+                if f_type == "MISSING":
+                    base_pts *= float(weights.get("MISSING_MULTIPLIER", 1.2))
+                    reason_parts.append("silence/missing multiplier")
+                elif comp_level == "PARTIAL":
+                    base_pts *= float(weights.get("PARTIAL_MULTIPLIER", 0.5))
+                    reason_parts.append("partial compliance weight")
+
+                if is_ambig:
+                    pen = float(weights.get("AMBIGUOUS_PENALTY", 5))
+                    base_pts += pen
+                    reason_parts.append(f"+{int(pen)} ambiguity penalty")
+
+                pts_int = int(round(base_pts))
+                total_score += pts_int
+                cat_scores[target_cat] = cat_scores.get(target_cat, 0) + pts_int
+                explanation.append({
+                    "clause_name": f.get("clause_name", "Clause"),
+                    "category": target_cat,
+                    "finding_type": f_type,
+                    "severity": sev,
+                    "points": pts_int,
+                    "reason": " | ".join(reason_parts),
+                })
+            elif f_type == "MATCH" and is_ambig:
+                pen = int(weights.get("AMBIGUOUS_PENALTY", 5))
+                total_score += pen
+                cat_scores[target_cat] = cat_scores.get(target_cat, 0) + pen
+                explanation.append({
+                    "clause_name": f.get("clause_name", "Clause"),
+                    "category": target_cat,
+                    "finding_type": "MATCH (AMBIGUOUS)",
+                    "severity": "MEDIUM",
+                    "points": pen,
+                    "reason": "Matched baseline but contains vague/ambiguous wording",
+                })
+
+        capped_score = min(100, int(round(total_score)))
         if capped_score >= 70:
             risk_category = "CRITICAL"
         elif capped_score >= 45:
@@ -90,7 +144,16 @@ class PolicyEngine:
         else:
             risk_category = "LOW"
 
-        return capped_score, risk_category, cat_scores
+        return capped_score, risk_category, cat_scores, explanation
+
+    @classmethod
+    def calculate_risk_score(
+        cls,
+        findings: List[Dict[str, Any]],
+        risk_weights: Optional[Dict[str, Any]] = None
+    ) -> Tuple[int, str, Dict[str, int]]:
+        score, risk_cat, cat_scores, _ = cls.calculate_explainable_risk_score(findings, risk_weights)
+        return score, risk_cat, cat_scores
 
     @classmethod
     def generate_comparison_matrix(
@@ -178,7 +241,8 @@ class PolicyEngine:
             "RULE_TERMINATION_CONDITIONS": ["termination conditions", "cure period"],
             "RULE_PROPERTY_DAMAGE": ["property damage", "indemnification"],
         }
-        aliases = rule_aliases.get(rule_id, [rule_name.lower()])
+        rule_id_clean = rule_id.split("__")[-1]
+        aliases = rule_aliases.get(rule_id_clean, [rule_name.lower()])
         for f in findings:
             c_name = f.get("clause_name", "").lower()
             if c_name == rule_name.lower() or rule_name.lower() in c_name or any(a in c_name for a in aliases):
@@ -191,10 +255,14 @@ class PolicyEngine:
         clauses: List[Dict[str, Any]],
         rules: List[Dict[str, Any]],
         prohibited_terms: List[Dict[str, Any]],
-        full_text: str
+        full_text: str,
+        pages: Optional[List[Dict[str, Any]]] = None
     ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], str]:
         findings: List[Dict[str, Any]] = []
         covered_rule_ids = set()
+
+        def find_rule(base_id: str):
+            return next((r for r in rules if r["id"].split("__")[-1] == base_id), None)
 
         for clause in clauses:
             c_text = clause["raw_text"]
@@ -203,17 +271,29 @@ class PolicyEngine:
             c_line = clause["start_line"]
             c_id = clause.get("id")
 
+            sem_rule_id, sem_sim = SemanticMatcher.match_clause_to_policy(c_title, c_text)
+            ambiguous_hits = SemanticMatcher.detect_ambiguous_wording(c_text)
+            clause_semantic_tag = sem_rule_id if sem_sim >= 0.18 else ""
+
             # Check Security Deposit Rule
-            if any(k in f"{c_title} {c_text}".lower() for k in ["security deposit", "deposit amount", "damage deposit"]):
+            if any(k in f"{c_title} {c_text}".lower() for k in ["security deposit", "deposit amount", "damage deposit"]) or clause_semantic_tag == "RULE_SEC_DEPOSIT":
                 covered_rule_ids.add("RULE_SEC_DEPOSIT")
-                rule = next((r for r in rules if r["id"] == "RULE_SEC_DEPOSIT"), None)
+                rule = find_rule("RULE_SEC_DEPOSIT")
                 if rule and rule.get("is_active", True):
                     num_data = cls.extract_numbers(c_text)
                     months = num_data["months"]
                     
-                    if any(k in c_text.lower() for k in ["return", "refund", "vacat"]):
-                        ret_rule = next((r for r in rules if r["id"] == "RULE_DEPOSIT_RETURN"), None)
-                        ret_quote = cls._extract_best_sentence(c_text, ["return", "refund", "vacat", "expiration"])
+                    if any(re.search(rf"\b{kw}", c_text.lower()) for kw in ["return", "refund", "vacat"]):
+                        ret_rule = find_rule("RULE_DEPOSIT_RETURN")
+                        sentences = re.split(r"(?<=[.!?])\s+", c_text)
+                        ret_quote = next(
+                            (
+                                s.strip() for s in sentences
+                                if any(re.search(rf"\b{kw}", s.lower()) for kw in ["return", "refund", "vacat"])
+                                and "day" in s.lower()
+                            ),
+                            cls._extract_best_sentence(c_text, ["return", "refund", "vacat", "expiration"])
+                        )
                         ret_nums = cls.extract_numbers(ret_quote)["days"]
                         if ret_nums:
                             covered_rule_ids.add("RULE_DEPOSIT_RETURN")
@@ -293,27 +373,47 @@ class PolicyEngine:
                                 "recommended_action": "Review whether reduced deposit represents adequate risk protection."
                             })
                         else:
+                            partial_cues = SemanticMatcher.detect_partial_compliance("RULE_SEC_DEPOSIT", c_text)
                             quote = cls._extract_best_sentence(c_text, ["deposit", "month", "sum", "rent"])
-                            findings.append({
-                                "id": str(uuid.uuid4()),
-                                "clause_id": c_id,
-                                "finding_type": "MATCH",
-                                "category": "Financial",
-                                "clause_name": "Security Deposit Amount",
-                                "severity": "LOW",
-                                "exact_quote": quote,
-                                "page_number": c_page,
-                                "line_number": c_line,
-                                "company_standard": f"Acceptable range: {min_m} to {max_m} months' base rent.",
-                                "agreement_position": f"Security deposit is {val:g} months' rent, within acceptable parameters.",
-                                "plain_explanation": f"The security deposit amount ({val:g} months) is fully compliant with company standards.",
-                                "recommended_action": "No action needed. Clause matches company standard position."
-                            })
+                            if partial_cues:
+                                findings.append({
+                                    "id": str(uuid.uuid4()),
+                                    "clause_id": c_id,
+                                    "finding_type": "DEVIATION",
+                                    "category": "Financial",
+                                    "clause_name": "Security Deposit Amount",
+                                    "severity": "MEDIUM",
+                                    "compliance_level": "PARTIAL",
+                                    "exact_quote": quote,
+                                    "page_number": c_page,
+                                    "line_number": c_line,
+                                    "company_standard": f"Acceptable range: {min_m} to {max_m} months' base rent and fully refundable.",
+                                    "agreement_position": f"Deposit amount ({val:g} months) is in range, but clause contains partial restriction ({', '.join(partial_cues)}).",
+                                    "plain_explanation": f"Partially compliant: the deposit amount ({val:g} months) meets policy, but non-refundable/forfeiture terms conflict with company standards.",
+                                    "recommended_action": "Remove non-refundable or automatic forfeiture conditions from the deposit clause."
+                                })
+                            else:
+                                findings.append({
+                                    "id": str(uuid.uuid4()),
+                                    "clause_id": c_id,
+                                    "finding_type": "MATCH",
+                                    "category": "Financial",
+                                    "clause_name": "Security Deposit Amount",
+                                    "severity": "LOW",
+                                    "compliance_level": "FULL",
+                                    "exact_quote": quote,
+                                    "page_number": c_page,
+                                    "line_number": c_line,
+                                    "company_standard": f"Acceptable range: {min_m} to {max_m} months' base rent.",
+                                    "agreement_position": f"Security deposit is {val:g} months' rent, within acceptable parameters.",
+                                    "plain_explanation": f"The security deposit amount ({val:g} months) is fully compliant with company standards.",
+                                    "recommended_action": "No action needed. Clause matches company standard position."
+                                })
 
             # Check Notice Period Rule
-            if any(k in f"{c_title} {c_text}".lower() for k in ["notice period", "termination notice", "notice to terminate", "non-renewal notice", "notice of termination", "term and notice"]):
+            if any(k in f"{c_title} {c_text}".lower() for k in ["notice period", "termination notice", "notice to terminate", "non-renewal notice", "notice of termination", "term and notice"]) or clause_semantic_tag == "RULE_NOTICE_PERIOD":
                 covered_rule_ids.add("RULE_NOTICE_PERIOD")
-                rule = next((r for r in rules if r["id"] == "RULE_NOTICE_PERIOD"), None)
+                rule = find_rule("RULE_NOTICE_PERIOD")
                 if rule and rule.get("is_active", True):
                     num_data = cls.extract_numbers(c_text)
                     days = num_data["notice_days"] if num_data["notice_days"] else num_data["days"]
@@ -375,9 +475,9 @@ class PolicyEngine:
                             })
 
             # Check Maintenance & Repairs
-            if any(k in f"{c_title} {c_text}".lower() for k in ["maintenance", "repairs", "alterations", "structural"]):
+            if any(k in f"{c_title} {c_text}".lower() for k in ["maintenance", "repairs", "alterations", "structural"]) or clause_semantic_tag == "RULE_MAINTENANCE":
                 covered_rule_ids.add("RULE_MAINTENANCE")
-                rule = next((r for r in rules if r["id"] == "RULE_MAINTENANCE"), None)
+                rule = find_rule("RULE_MAINTENANCE")
                 if rule and rule.get("is_active", True):
                     if any(k in c_text.lower() for k in ["tenant shall maintain roof", "tenant responsible for structural", "tenant shall replace hvac"]):
                         quote = cls._extract_best_sentence(c_text, ["structural", "roof", "hvac", "tenant"])
@@ -415,9 +515,9 @@ class PolicyEngine:
                         })
 
             # Check Property Damage & Liability
-            if any(k in f"{c_title} {c_text}".lower() for k in ["property damage", "indemnity", "liability", "casualty"]):
+            if any(k in f"{c_title} {c_text}".lower() for k in ["property damage", "indemnity", "liability", "casualty"]) or clause_semantic_tag == "RULE_PROPERTY_DAMAGE":
                 covered_rule_ids.add("RULE_PROPERTY_DAMAGE")
-                rule = next((r for r in rules if r["id"] == "RULE_PROPERTY_DAMAGE"), None)
+                rule = find_rule("RULE_PROPERTY_DAMAGE")
                 if rule and rule.get("is_active", True):
                     if any(k in c_text.lower() for k in ["sole liability", "regardless of fault", "hold landlord harmless for any and all"]):
                         quote = cls._extract_best_sentence(c_text, ["liability", "harmless", "damage", "fault"])
@@ -521,7 +621,7 @@ class PolicyEngine:
                     })
 
         # Check MISSING required protections
-        deposit_return_rule = next((r for r in rules if r["id"] == "RULE_DEPOSIT_RETURN"), None)
+        deposit_return_rule = find_rule("RULE_DEPOSIT_RETURN")
         if deposit_return_rule and deposit_return_rule.get("is_active", True) and "RULE_DEPOSIT_RETURN" not in covered_rule_ids:
             has_return_mention = bool(re.search(r"(?:return|refund)\s+(?:the\s+)?(?:security\s+)?deposit\s+within\s+\d+\s+days", full_text, re.IGNORECASE))
             if not has_return_mention:
@@ -541,17 +641,44 @@ class PolicyEngine:
                     "recommended_action": f"Insert explicit deposit return clause requiring full refund (or itemized deductions) within {deposit_return_rule.get('max_return_days', 30)} days."
                 })
 
+        clause_lookup = {c.get("id"): c for c in clauses if c.get("id")}
         for f in findings:
             if f["finding_type"] == "MISSING":
                 f["is_evidence_verified"] = True
                 f["evidence_match_score"] = 1.0
                 f["verification_note"] = "Confirmed missing from document text (Silence treated as finding)"
                 f["exact_quote"] = ""
+                f["compliance_level"] = "MISSING"
+                f["is_ambiguous"] = False
+                f["ambiguous_phrases"] = []
+                f["confidence_score"] = 0.92
+                f["needs_human_review"] = True
             else:
-                is_ver, score, note = EvidenceValidator.verify_evidence(f.get("exact_quote", ""), full_text)
+                is_ver, score, note, verified_page = EvidenceValidator.verify_with_page(
+                    f.get("exact_quote", ""), full_text, pages
+                )
                 f["is_evidence_verified"] = is_ver
                 f["evidence_match_score"] = score
                 f["verification_note"] = note
+                if verified_page is not None:
+                    f["page_number"] = verified_page
+
+                src_clause = clause_lookup.get(f.get("clause_id"))
+                c_txt = src_clause["raw_text"] if src_clause else f.get("exact_quote", "")
+                ambig = SemanticMatcher.detect_ambiguous_wording(c_txt)
+                _, sem_score = SemanticMatcher.match_clause_to_policy(
+                    src_clause["title"] if src_clause else f.get("clause_name", ""),
+                    c_txt
+                )
+                conf, needs_hr = SemanticMatcher.score_finding_confidence(
+                    f["finding_type"], score, sem_score, len(ambig)
+                )
+                f["is_ambiguous"] = len(ambig) > 0
+                f["ambiguous_phrases"] = ambig
+                f["confidence_score"] = conf
+                f["needs_human_review"] = needs_hr
+                if "compliance_level" not in f:
+                    f["compliance_level"] = "FULL" if f["finding_type"] == "MATCH" else "NON_COMPLIANT"
 
         signer_summary = cls._generate_signer_summary(findings, clauses)
 
