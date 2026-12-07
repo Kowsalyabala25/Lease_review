@@ -171,7 +171,7 @@ export const NewReviewPage: React.FC = () => {
             >
               <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
               <div>
-                <p className="text-sm font-bold text-white">PS05 Track Demo Lease (DOCX)</p>
+                <p className="text-sm font-bold text-white">Sample High-Risk Lease (DOCX)</p>
                 <p className="text-xs text-slate-400 mt-0.5">
                   Contains: 5-month deposit deviation, 15-day notice deviation, unilateral rent hike prohibited term, and missing deposit return timeline.
                 </p>

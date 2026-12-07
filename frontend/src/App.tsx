@@ -26,7 +26,7 @@ export const App: React.FC = () => {
           </Routes>
         </main>
         <footer className="border-t border-slate-800 py-6 text-center text-xs text-slate-500">
-          <p>Legal Operations Lease Review Assistant • Track ID: PS05</p>
+          <p>Legal Operations Lease Review Assistant</p>
           <p className="mt-1 text-[11px] text-amber-500/70">
             Disclaimer: AI review flags deviations and evidence for human adjudication. Never replaces professional legal counsel.
           </p>

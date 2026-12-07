@@ -46,9 +46,6 @@ export const Navbar: React.FC = () => {
               <div>
                 <div className="flex items-center space-x-2">
                   <span className="text-lg font-bold text-white tracking-tight">LegalOps Lease AI</span>
-                  <span className="text-xs bg-indigo-500/20 text-indigo-300 font-semibold px-2 py-0.5 rounded border border-indigo-500/30">
-                    TRACK: PS05
-                  </span>
                 </div>
                 <p className="text-xs text-slate-400 hidden sm:block">
                   Grounded Lease Agreement Review Assistant
