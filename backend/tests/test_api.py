@@ -125,3 +125,14 @@ def test_prohibited_terms_crud():
 
     del_resp = client.delete(f"/api/policies/prohibited-terms/{term_id}")
     assert del_resp.status_code == 200
+
+def test_delete_review():
+    resp = client.post("/api/reviews/load-sample?sample_type=clean")
+    assert resp.status_code == 200
+    rid = resp.json()["id"]
+
+    del_resp = client.delete(f"/api/reviews/{rid}")
+    assert del_resp.status_code == 200
+
+    get_resp = client.get(f"/api/reviews/{rid}")
+    assert get_resp.status_code == 404

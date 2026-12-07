@@ -1,7 +1,7 @@
 ﻿import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FileText, Search, Download, Calendar, ArrowRight } from 'lucide-react';
-import { listReviews, getExportUrl } from '../api/client';
+import { FileText, Search, Trash2 } from 'lucide-react';
+import { listReviews, deleteReview, getExportUrl } from '../api/client';
 import { ReviewListItem } from '../types';
 import { StatusBadge } from '../components/StatusBadge';
 import { DisclaimerBanner } from '../components/DisclaimerBanner';
@@ -24,6 +24,16 @@ export const HistoryPage: React.FC = () => {
     };
     fetch();
   }, []);
+
+  const handleDelete = async (id: string, filename: string) => {
+    if (!window.confirm(`Delete review for "${filename}"?`)) return;
+    try {
+      await deleteReview(id);
+      setReviews((prev) => prev.filter((r) => r.id !== id));
+    } catch (err) {
+      alert('Failed to delete review.');
+    }
+  };
 
   const filtered = reviews.filter((r) =>
     r.filename.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -127,6 +137,13 @@ export const HistoryPage: React.FC = () => {
                       >
                         PDF
                       </a>
+                      <button
+                        onClick={() => handleDelete(r.id, r.filename)}
+                        className="text-xs text-slate-400 hover:text-red-400 p-1.5 rounded-lg hover:bg-slate-800 transition-colors align-middle"
+                        title="Delete review"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 inline" />
+                      </button>
                     </td>
                   </tr>
                 ))}

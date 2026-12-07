@@ -1,14 +1,21 @@
-﻿import React, { useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { UploadCloud, FileText, CheckCircle2, AlertTriangle, ShieldCheck, Zap } from 'lucide-react';
-import { uploadLease, loadSampleLease } from '../api/client';
+import { UploadCloud, FileText, CheckCircle2, AlertTriangle, ShieldCheck, Zap, Cpu } from 'lucide-react';
+import { uploadLease, loadSampleLease, getHealth } from '../api/client';
 import { DisclaimerBanner } from '../components/DisclaimerBanner';
 
 export const NewReviewPage: React.FC = () => {
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [progressStep, setProgressStep] = useState<string>('');
+  const [llmStatus, setLlmStatus] = useState<{ gemini: boolean; openai: boolean } | null>(null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    getHealth()
+      .then((h) => setLlmStatus({ gemini: h.llm_gemini_configured, openai: h.llm_openai_configured }))
+      .catch(() => {});
+  }, []);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -52,11 +59,32 @@ export const NewReviewPage: React.FC = () => {
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <DisclaimerBanner />
 
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">New Lease Agreement Review</h1>
-        <p className="text-sm text-slate-400 mt-1">
-          Upload any PDF or DOCX commercial or residential lease agreement for clause-by-clause analysis.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">New Lease Agreement Review</h1>
+          <p className="text-sm text-slate-400 mt-1">
+            Upload any PDF or DOCX commercial or residential lease agreement for clause-by-clause analysis.
+          </p>
+        </div>
+
+        {llmStatus && (
+          <div
+            className={`inline-flex items-center space-x-2 px-3 py-1.5 rounded-xl border text-xs font-semibold shrink-0 ${
+              llmStatus.gemini || llmStatus.openai
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+            }`}
+          >
+            <Cpu className="w-3.5 h-3.5" />
+            <span>
+              {llmStatus.gemini
+                ? 'Live Gemini GenAI Active'
+                : llmStatus.openai
+                ? 'Live OpenAI GenAI Active'
+                : 'No LLM API Key in backend/.env (Rule Fallback)'}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Main Upload Box */}

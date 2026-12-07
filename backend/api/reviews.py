@@ -50,6 +50,21 @@ def get_dashboard_metrics(db: Session = Depends(get_db)):
 def list_reviews(db: Session = Depends(get_db)):
     return db.query(Review).order_by(Review.created_at.desc()).all()
 
+@router.delete("/{review_id}")
+def delete_review(review_id: str, db: Session = Depends(get_db)):
+    review = db.query(Review).filter(Review.id == review_id).first()
+    if not review:
+        raise HTTPException(status_code=404, detail="Review not found")
+    try:
+        file_path = Path(review.file_path)
+        if file_path.exists() and file_path.is_file():
+            file_path.unlink()
+    except Exception:
+        pass
+    db.delete(review)
+    db.commit()
+    return {"message": "Review deleted successfully"}
+
 def _build_review_response(review: Review, db: Session) -> ReviewResponse:
     rules_db = db.query(PolicyRule).all()
     rules = [{"id": r.id, "name": r.name, "category": r.category, "description": r.description, "standard_position_text": r.standard_position_text, "is_active": r.is_active} for r in rules_db]

@@ -23,6 +23,15 @@ const api = axios.create({
   },
 });
 
+export const getHealth = async (): Promise<{
+  status: string;
+  llm_gemini_configured: boolean;
+  llm_openai_configured: boolean;
+}> => {
+  const response = await api.get('/health');
+  return response.data;
+};
+
 export const getDashboardMetrics = async (): Promise<DashboardMetrics> => {
   const response = await api.get<DashboardMetrics>('/reviews/dashboard/metrics');
   return response.data;
@@ -31,6 +40,10 @@ export const getDashboardMetrics = async (): Promise<DashboardMetrics> => {
 export const listReviews = async (): Promise<ReviewListItem[]> => {
   const response = await api.get<ReviewListItem[]>('/reviews');
   return response.data;
+};
+
+export const deleteReview = async (reviewId: string): Promise<void> => {
+  await api.delete(`/reviews/${reviewId}`);
 };
 
 export const getReview = async (reviewId: string): Promise<Review> => {
