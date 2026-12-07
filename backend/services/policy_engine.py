@@ -1,6 +1,6 @@
 ﻿import re
 import uuid
-from typing import List, Dict, Any, Tuple
+from typing import List, Dict, Any, Tuple, Optional
 from services.evidence_validator import EvidenceValidator
 
 WORD_TO_NUM = {
@@ -54,6 +54,137 @@ class PolicyEngine:
             "dollars": dollars
         }
 
+
+    @classmethod
+    def calculate_risk_score(cls, findings: List[Dict[str, Any]]) -> Tuple[int, str, Dict[str, int]]:
+        total_score = 0
+        cat_scores: Dict[str, int] = {
+            "Financial": 0,
+            "Term & Termination": 0,
+            "Maintenance & Repairs": 0,
+            "Liability & Insurance": 0,
+            "Prohibited Terms": 0
+        }
+
+        for f in findings:
+            f_type = f.get("finding_type", "MATCH")
+            sev = f.get("severity", "LOW").upper()
+            cat = f.get("category", "General")
+            
+            target_cat = "Prohibited Terms" if "Prohibited" in cat or "Prohibited" in f.get("clause_name", "") else cat
+            if target_cat not in cat_scores:
+                cat_scores[target_cat] = 0
+
+            if f_type in ["DEVIATION", "MISSING"] and (f_type == "MISSING" or f.get("is_evidence_verified", True)):
+                pts = 35 if sev == "CRITICAL" else 20 if sev == "HIGH" else 10 if sev == "MEDIUM" else 5
+                total_score += pts
+                cat_scores[target_cat] = cat_scores.get(target_cat, 0) + pts
+
+        capped_score = min(100, total_score)
+        if capped_score >= 70:
+            risk_category = "CRITICAL"
+        elif capped_score >= 45:
+            risk_category = "ELEVATED"
+        elif capped_score >= 20:
+            risk_category = "MODERATE"
+        else:
+            risk_category = "LOW"
+
+        return capped_score, risk_category, cat_scores
+
+    @classmethod
+    def generate_comparison_matrix(
+        cls,
+        findings: List[Dict[str, Any]],
+        rules: List[Dict[str, Any]],
+        prohibited_terms: List[Dict[str, Any]]
+    ) -> List[Dict[str, Any]]:
+        matrix = []
+        for rule in rules:
+            if not rule.get("is_active", True):
+                continue
+            r_id = rule.get("id", "")
+            r_name = rule["name"]
+            matching_finding = cls._match_finding_for_rule(r_id, r_name, findings)
+            
+            if matching_finding:
+                status = matching_finding["finding_type"]
+                agr_pos = matching_finding["agreement_position"]
+                exact_q = matching_finding.get("exact_quote", "")
+                page = matching_finding.get("page_number")
+                delta = matching_finding["plain_explanation"]
+                sev = matching_finding["severity"]
+            else:
+                status = "MATCH"
+                agr_pos = "Compliant with standard position"
+                exact_q = ""
+                page = None
+                delta = "No deviations found; satisfies corporate policy position."
+                sev = "LOW"
+
+            matrix.append({
+                "policy_name": r_name,
+                "category": rule.get("category", "General"),
+                "status": status,
+                "severity": sev,
+                "company_standard": rule.get("standard_position_text", rule.get("description", "")),
+                "agreement_position": agr_pos,
+                "exact_quote": exact_q,
+                "page_number": page,
+                "delta_summary": delta
+            })
+
+        for p_term in prohibited_terms:
+            if not p_term.get("is_active", True):
+                continue
+            t_name = p_term["term"]
+            p_finding = next((f for f in findings if t_name.lower() in f.get("clause_name", "").lower()), None)
+            
+            if p_finding:
+                status = "PROHIBITED"
+                agr_pos = p_finding["agreement_position"]
+                exact_q = p_finding.get("exact_quote", "")
+                page = p_finding.get("page_number")
+                delta = p_finding["plain_explanation"]
+                sev = p_term.get("severity", "CRITICAL")
+            else:
+                status = "MATCH"
+                agr_pos = "Term is NOT present (Compliant)"
+                exact_q = ""
+                page = None
+                delta = "Agreement does not contain this prohibited condition."
+                sev = "LOW"
+
+            matrix.append({
+                "policy_name": f"Prohibited: {t_name}",
+                "category": "Prohibited Terms",
+                "status": status,
+                "severity": sev,
+                "company_standard": f"NEVER ACCEPT: {p_term['description']}",
+                "agreement_position": agr_pos,
+                "exact_quote": exact_q,
+                "page_number": page,
+                "delta_summary": delta
+            })
+        return matrix
+
+    @staticmethod
+    def _match_finding_for_rule(rule_id: str, rule_name: str, findings: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        rule_aliases = {
+            "RULE_SEC_DEPOSIT": ["security deposit", "deposit amount"],
+            "RULE_NOTICE_PERIOD": ["notice period", "termination notice"],
+            "RULE_DEPOSIT_RETURN": ["deposit return"],
+            "RULE_MAINTENANCE": ["maintenance"],
+            "RULE_TERMINATION_CONDITIONS": ["termination conditions", "cure period"],
+            "RULE_PROPERTY_DAMAGE": ["property damage", "indemnification"],
+        }
+        aliases = rule_aliases.get(rule_id, [rule_name.lower()])
+        for f in findings:
+            c_name = f.get("clause_name", "").lower()
+            if c_name == rule_name.lower() or rule_name.lower() in c_name or any(a in c_name for a in aliases):
+                return f
+        return None
+
     @classmethod
     def evaluate_rules(
         cls,
@@ -81,7 +212,46 @@ class PolicyEngine:
                     months = num_data["months"]
                     
                     if any(k in c_text.lower() for k in ["return", "refund", "vacat"]):
-                        covered_rule_ids.add("RULE_DEPOSIT_RETURN")
+                        ret_rule = next((r for r in rules if r["id"] == "RULE_DEPOSIT_RETURN"), None)
+                        ret_quote = cls._extract_best_sentence(c_text, ["return", "refund", "vacat", "expiration"])
+                        ret_nums = cls.extract_numbers(ret_quote)["days"]
+                        if ret_nums:
+                            covered_rule_ids.add("RULE_DEPOSIT_RETURN")
+                            if ret_rule and ret_rule.get("is_active", True):
+                                max_ret = ret_rule.get("max_return_days", 30)
+                                ret_days = ret_nums[0]
+                                if ret_days > max_ret:
+                                    findings.append({
+                                        "id": str(uuid.uuid4()),
+                                        "clause_id": c_id,
+                                        "finding_type": "DEVIATION",
+                                        "category": "Financial",
+                                        "clause_name": "Deposit Return Timeline",
+                                        "severity": ret_rule.get("severity_if_violated", "HIGH"),
+                                        "exact_quote": ret_quote,
+                                        "page_number": c_page,
+                                        "line_number": c_line,
+                                        "company_standard": f"Security deposit must be returned within {max_ret} days of lease termination.",
+                                        "agreement_position": f"Agreement permits {ret_days} days to return the deposit.",
+                                        "plain_explanation": f"Return timeline of {ret_days} days exceeds company standard maximum of {max_ret} days.",
+                                        "recommended_action": f"Amend deposit return timeline to {max_ret} days or fewer with itemized deductions."
+                                    })
+                                else:
+                                    findings.append({
+                                        "id": str(uuid.uuid4()),
+                                        "clause_id": c_id,
+                                        "finding_type": "MATCH",
+                                        "category": "Financial",
+                                        "clause_name": "Deposit Return Timeline",
+                                        "severity": "LOW",
+                                        "exact_quote": ret_quote,
+                                        "page_number": c_page,
+                                        "line_number": c_line,
+                                        "company_standard": f"Deposit must be returned within {max_ret} days.",
+                                        "agreement_position": f"Landlord must return security deposit within {ret_days} days.",
+                                        "plain_explanation": f"Deposit return deadline ({ret_days} days) complies with company standard ({max_ret} days max).",
+                                        "recommended_action": "No action needed. Deposit return protection is present and compliant."
+                                    })
 
                     if months:
                         val = months[-1]
@@ -285,49 +455,70 @@ class PolicyEngine:
                         })
 
             # Check Prohibited Terms
+            c_lower = c_text.lower()
             for p_term in prohibited_terms:
                 if not p_term.get("is_active", True):
                     continue
                 term_str = p_term["term"].lower()
                 p_id = p_term["id"]
-                
-                if "rent hike" in term_str or "unilateral" in term_str or p_id == "PROHIBITED_UNILATERAL_RENT_HIKE":
-                    if any(k in c_text.lower() for k in ["increase rent at any time", "unilateral right to modify rent", "landlord may adjust rent without consent", "increase the rent at landlord's sole discretion", "increase the base rent at landlord's sole discretion"]):
-                        quote = cls._extract_best_sentence(c_text, ["increase", "rent", "discretion", "time"])
-                        findings.append({
-                            "id": str(uuid.uuid4()),
-                            "clause_id": c_id,
-                            "finding_type": "DEVIATION",
-                            "category": "Prohibited Term",
-                            "clause_name": f"Prohibited Term: {p_term['term']}",
-                            "severity": p_term.get("severity", "CRITICAL"),
-                            "exact_quote": quote,
-                            "page_number": c_page,
-                            "line_number": c_line,
-                            "company_standard": "PROHIBITED: Company never accepts unilateral rent adjustments during lease term.",
-                            "agreement_position": "Agreement grants Landlord unilateral power to raise rent without tenant consent.",
-                            "plain_explanation": "This is a strictly prohibited term that exposes the company to unpredictable rent inflation.",
-                            "recommended_action": "CRITICAL: Strike this clause immediately. Rent must remain fixed or follow a defined index."
-                        })
+                matched_quote = None
+                agr_pos = ""
+                plain_exp = ""
+                rec_act = ""
 
-                if "waiver of liability" in term_str or "exculpation" in term_str or p_id == "PROHIBITED_WAIVER_OF_LIABILITY":
-                    if any(k in c_text.lower() for k in ["landlord shall not be liable for any injury", "waives all claims against landlord for negligence", "landlord is free from all liability"]):
-                        quote = cls._extract_best_sentence(c_text, ["liable", "claims", "injury", "negligence"])
-                        findings.append({
-                            "id": str(uuid.uuid4()),
-                            "clause_id": c_id,
-                            "finding_type": "DEVIATION",
-                            "category": "Prohibited Term",
-                            "clause_name": f"Prohibited Term: {p_term['term']}",
-                            "severity": p_term.get("severity", "CRITICAL"),
-                            "exact_quote": quote,
-                            "page_number": c_page,
-                            "line_number": c_line,
-                            "company_standard": "PROHIBITED: Complete disclaimer of landlord liability for negligence is never accepted.",
-                            "agreement_position": "Broad exculpation clause disclaiming landlord responsibility.",
-                            "plain_explanation": "Waiving landlord liability for negligence creates severe uninsurable legal exposure.",
-                            "recommended_action": "CRITICAL: Reject waiver. Require standard landlord accountability for gross negligence."
-                        })
+                if "rent hike" in term_str or "unilateral" in term_str or p_id == "PROHIBITED_UNILATERAL_RENT_HIKE":
+                    if any(k in c_lower for k in ["increase rent at any time", "unilateral right to modify rent", "landlord may adjust rent without consent", "increase the rent at landlord's sole discretion", "increase the base rent at landlord's sole discretion"]):
+                        matched_quote = cls._extract_best_sentence(c_text, ["increase", "rent", "discretion", "time"])
+                        agr_pos = "Agreement grants Landlord unilateral power to raise rent without tenant consent."
+                        plain_exp = "This is a strictly prohibited term that exposes the company to unpredictable rent inflation."
+                        rec_act = "CRITICAL: Strike this clause immediately. Rent must remain fixed or follow a defined index."
+
+                elif "waiver of liability" in term_str or "exculpation" in term_str or p_id == "PROHIBITED_WAIVER_OF_LIABILITY":
+                    if any(k in c_lower for k in ["landlord shall not be liable for any injury", "waives all claims against landlord for negligence", "landlord is free from all liability"]):
+                        matched_quote = cls._extract_best_sentence(c_text, ["liable", "claims", "injury", "negligence"])
+                        agr_pos = "Broad exculpation clause disclaiming landlord responsibility."
+                        plain_exp = "Waiving landlord liability for negligence creates severe uninsurable legal exposure."
+                        rec_act = "CRITICAL: Reject waiver. Require standard landlord accountability for gross negligence."
+
+                elif "late fee" in term_str or "penalty" in term_str or "liquidated damages" in term_str or p_id == "PROHIBITED_EXCESSIVE_PENALTY":
+                    if any(k in c_lower for k in ["late fee of 10%", "late fee of 15%", "compounding penalty", "liquidated damages equal to"]):
+                        matched_quote = cls._extract_best_sentence(c_text, ["late", "fee", "penalty", "damages"])
+                        agr_pos = "Agreement imposes excessive late payment fees or compounding liquidated damages."
+                        plain_exp = "Penalties exceed corporate threshold (5% cap) and create punitive financial exposure."
+                        rec_act = "Strike excessive fee language and cap late penalties at no more than 5% after a grace period."
+
+                elif "unannounced" in term_str or "entry" in term_str or p_id == "PROHIBITED_UNRESTRICTED_ENTRY":
+                    if any(k in c_lower for k in ["enter at any time without notice", "without prior notice", "unrestricted right of entry"]):
+                        matched_quote = cls._extract_best_sentence(c_text, ["enter", "entry", "notice"])
+                        agr_pos = "Agreement allows landlord entry without 24-hour prior written notice."
+                        plain_exp = "Unannounced entry disrupts operations and breaches corporate security standards."
+                        rec_act = "Require at least 24 hours advance written notice for non-emergency entry."
+
+                if matched_quote is None:
+                    stop_words = {"with", "without", "term", "clause", "from", "that", "this", "never", "accept", "into"}
+                    keywords = [w for w in re.findall(r"[a-z0-9]+", term_str) if len(w) >= 4 and w not in stop_words]
+                    if term_str in c_lower or (len(keywords) >= 2 and all(kw in c_lower for kw in keywords)):
+                        matched_quote = cls._extract_best_sentence(c_text, keywords or [term_str])
+                        agr_pos = f"Agreement contains prohibited language matching '{p_term['term']}'."
+                        plain_exp = p_term.get("description") or f"Detected prohibited term '{p_term['term']}' in lease text."
+                        rec_act = f"CRITICAL: Strike or negotiate removal of '{p_term['term']}' prior to execution."
+
+                if matched_quote is not None:
+                    findings.append({
+                        "id": str(uuid.uuid4()),
+                        "clause_id": c_id,
+                        "finding_type": "DEVIATION",
+                        "category": "Prohibited Term",
+                        "clause_name": f"Prohibited Term: {p_term['term']}",
+                        "severity": p_term.get("severity", "CRITICAL"),
+                        "exact_quote": matched_quote,
+                        "page_number": c_page,
+                        "line_number": c_line,
+                        "company_standard": f"PROHIBITED: {p_term.get('description', p_term['term'])}",
+                        "agreement_position": agr_pos,
+                        "plain_explanation": plain_exp,
+                        "recommended_action": rec_act
+                    })
 
         # Check MISSING required protections
         deposit_return_rule = next((r for r in rules if r["id"] == "RULE_DEPOSIT_RETURN"), None)

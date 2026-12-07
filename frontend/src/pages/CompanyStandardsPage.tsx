@@ -1,14 +1,24 @@
 ﻿import React, { useEffect, useState } from 'react';
-import { Sliders, Save, CheckCircle2, ShieldAlert, Plus, Edit2 } from 'lucide-react';
-import { getCompanyStandards, updatePolicyRule, updateProhibitedTerm } from '../api/client';
-import { CompanyStandards, PolicyRule, ProhibitedTerm } from '../types';
+import { Save, CheckCircle2, Plus, Trash2, ShieldAlert } from 'lucide-react';
+import {
+  getCompanyStandards,
+  updatePolicyRule,
+  createProhibitedTerm,
+  updateProhibitedTerm,
+  deleteProhibitedTerm,
+} from '../api/client';
+import { CompanyStandards, PolicyRule, ProhibitedTerm, SeverityLevel } from '../types';
 import { DisclaimerBanner } from '../components/DisclaimerBanner';
 
 export const CompanyStandardsPage: React.FC = () => {
   const [standards, setStandards] = useState<CompanyStandards | null>(null);
   const [loading, setLoading] = useState(true);
   const [savingRuleId, setSavingRuleId] = useState<string | null>(null);
-  const [savedSuccess, setSavedSuccess] = useState(false);
+  const [savedSuccess, setSavedSuccess] = useState<string | null>(null);
+  const [showAddProhibited, setShowAddProhibited] = useState(false);
+  const [newTerm, setNewTerm] = useState('');
+  const [newDesc, setNewDesc] = useState('');
+  const [newSeverity, setNewSeverity] = useState<SeverityLevel>('CRITICAL');
 
   const fetchStandards = async () => {
     try {
@@ -24,6 +34,11 @@ export const CompanyStandardsPage: React.FC = () => {
   useEffect(() => {
     fetchStandards();
   }, []);
+
+  const flashSaved = (msg: string) => {
+    setSavedSuccess(msg);
+    setTimeout(() => setSavedSuccess(null), 2500);
+  };
 
   const handleRuleChange = (ruleId: string, field: keyof PolicyRule, value: any) => {
     if (!standards) return;
@@ -47,12 +62,51 @@ export const CompanyStandardsPage: React.FC = () => {
         description: rule.description,
         is_active: rule.is_active,
       });
-      setSavedSuccess(true);
-      setTimeout(() => setSavedSuccess(false), 2000);
+      flashSaved('Policy rule updated');
     } catch (err) {
       alert('Failed to update rule');
     } finally {
       setSavingRuleId(null);
+    }
+  };
+
+  const handleAddProhibitedTerm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTerm.trim() || !newDesc.trim()) return;
+    try {
+      await createProhibitedTerm({
+        term: newTerm.trim(),
+        description: newDesc.trim(),
+        severity: newSeverity,
+      });
+      setNewTerm('');
+      setNewDesc('');
+      setNewSeverity('CRITICAL');
+      setShowAddProhibited(false);
+      await fetchStandards();
+      flashSaved('Prohibited term added');
+    } catch (err) {
+      alert('Failed to add prohibited term');
+    }
+  };
+
+  const handleToggleProhibited = async (term: ProhibitedTerm) => {
+    try {
+      await updateProhibitedTerm(term.id, { is_active: !term.is_active });
+      await fetchStandards();
+      flashSaved(`Prohibited term ${term.is_active ? 'paused' : 'activated'}`);
+    } catch (err) {
+      alert('Failed to toggle prohibited term');
+    }
+  };
+
+  const handleDeleteProhibited = async (termId: string) => {
+    try {
+      await deleteProhibitedTerm(termId);
+      await fetchStandards();
+      flashSaved('Prohibited term deleted');
+    } catch (err) {
+      alert('Failed to delete prohibited term');
     }
   };
 
@@ -72,9 +126,9 @@ export const CompanyStandardsPage: React.FC = () => {
           </p>
         </div>
         {savedSuccess && (
-          <span className="flex items-center space-x-1.5 bg-emerald-500/20 text-emerald-300 px-3 py-1 rounded-lg text-xs font-semibold border border-emerald-500/30 animate-bounce">
+          <span className="flex items-center space-x-1.5 bg-emerald-500/20 text-emerald-300 px-3 py-1 rounded-lg text-xs font-semibold border border-emerald-500/30">
             <CheckCircle2 className="w-4 h-4" />
-            <span>Policy updated successfully</span>
+            <span>{savedSuccess}</span>
           </span>
         )}
       </div>
@@ -191,17 +245,116 @@ export const CompanyStandardsPage: React.FC = () => {
 
       {/* Prohibited Terms Section */}
       <div className="space-y-4 pt-6 border-t border-slate-800">
-        <h2 className="text-base font-bold text-red-400 uppercase tracking-wider">
-          Prohibited / Never-Accept Terms
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-red-400 uppercase tracking-wider flex items-center space-x-2">
+              <ShieldAlert className="w-4 h-4" />
+              <span>Prohibited / Never-Accept Terms</span>
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Custom phrases and clauses added here are actively scanned in every uploaded lease.
+            </p>
+          </div>
+          <button
+            onClick={() => setShowAddProhibited(!showAddProhibited)}
+            className="flex items-center space-x-1.5 px-3.5 py-2 bg-red-600 hover:bg-red-500 text-white rounded-xl text-xs font-semibold transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Never-Accept Term</span>
+          </button>
+        </div>
+
+        {showAddProhibited && (
+          <form
+            onSubmit={handleAddProhibitedTerm}
+            className="bg-slate-900 border border-red-500/40 rounded-2xl p-5 space-y-3"
+          >
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Prohibited Phrase / Term</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g., Binding Arbitration, Automatic Renewal, Confession of Judgment"
+                  value={newTerm}
+                  onChange={(e) => setNewTerm(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Severity if Detected</label>
+                <select
+                  value={newSeverity}
+                  onChange={(e) => setNewSeverity(e.target.value as SeverityLevel)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                >
+                  <option value="CRITICAL">CRITICAL</option>
+                  <option value="HIGH">HIGH</option>
+                  <option value="MEDIUM">MEDIUM</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1">Policy Explanation</label>
+              <textarea
+                rows={2}
+                required
+                placeholder="Explain why the company never accepts this clause..."
+                value={newDesc}
+                onChange={(e) => setNewDesc(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+              />
+            </div>
+            <div className="flex justify-end space-x-2">
+              <button
+                type="button"
+                onClick={() => setShowAddProhibited(false)}
+                className="px-3 py-1.5 text-xs text-slate-400 hover:text-white"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-1.5 bg-red-600 hover:bg-red-500 text-white rounded-lg text-xs font-bold"
+              >
+                Save Prohibited Term
+              </button>
+            </div>
+          </form>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {standards?.prohibited_terms.map((term) => (
-            <div key={term.id} className="bg-slate-900 border border-red-500/30 rounded-2xl p-5 space-y-3">
-              <div className="flex items-center justify-between">
+            <div
+              key={term.id}
+              className={`bg-slate-900 border rounded-2xl p-5 space-y-3 transition-opacity ${
+                term.is_active ? 'border-red-500/30' : 'border-slate-800 opacity-60'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
                 <h4 className="text-sm font-bold text-white">{term.term}</h4>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded border border-red-500/40 bg-red-500/20 text-red-300">
-                  {term.severity}
-                </span>
+                <div className="flex items-center space-x-2 shrink-0">
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded border border-red-500/40 bg-red-500/20 text-red-300">
+                    {term.severity}
+                  </span>
+                  <button
+                    onClick={() => handleToggleProhibited(term)}
+                    className={`text-[10px] font-semibold px-2 py-0.5 rounded border ${
+                      term.is_active
+                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                        : 'border-slate-700 bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {term.is_active ? 'Active' : 'Paused'}
+                  </button>
+                  <button
+                    onClick={() => handleDeleteProhibited(term.id)}
+                    title="Delete prohibited term"
+                    className="p-1 text-slate-400 hover:text-red-400 rounded hover:bg-slate-800 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
               <p className="text-xs text-slate-300 leading-relaxed">{term.description}</p>
             </div>

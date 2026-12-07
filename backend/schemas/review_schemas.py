@@ -1,6 +1,6 @@
-from datetime import datetime
-from typing import List, Optional
-from pydantic import BaseModel, Field
+﻿from datetime import datetime
+from typing import List, Optional, Dict, Any
+from pydantic import BaseModel, ConfigDict, Field
 
 class FindingBase(BaseModel):
     finding_type: str = Field(..., description="MATCH, DEVIATION, or MISSING")
@@ -19,22 +19,31 @@ class FindingBase(BaseModel):
     verification_note: str = "Verified in document text"
 
 class FindingResponse(FindingBase):
+    model_config = ConfigDict(from_attributes=True)
     id: str
     review_id: str
     clause_id: Optional[str] = None
+    human_action: str = "PENDING" # "PENDING", "KEEP_AS_FLAGGED", "RESOLVE_DEVIATION", "OVERRIDE_SEVERITY", "DISMISS_FINDING"
     human_override: bool = False
     human_override_type: Optional[str] = None
     human_override_comment: str = ""
+    resolved_by: Optional[str] = None
+    resolved_at: Optional[datetime] = None
     created_at: datetime
-    class Config:
-        from_attributes = True
+
+class FindingAdjudicationRequest(BaseModel):
+    action: str = Field(..., description="KEEP_AS_FLAGGED, RESOLVE_DEVIATION, OVERRIDE_SEVERITY, DISMISS_FINDING")
+    override_severity: Optional[str] = None
+    rationale: str = Field(..., description="Written justification from reviewer")
+    reviewer_name: str = "Legal Operations Specialist"
 
 class FindingOverrideRequest(BaseModel):
-    override_type: str = Field(..., description="DISMISSED, CONFIRMED, or MODIFIED")
+    override_type: str = Field(..., description="DISMISSED, CONFIRMED, MODIFIED")
     comment: str = ""
     reviewer_name: str = "Legal Reviewer"
 
 class ExtractedClauseResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     id: str
     review_id: str
     clause_index: int
@@ -45,8 +54,6 @@ class ExtractedClauseResponse(BaseModel):
     end_page: int
     start_line: int
     end_line: int
-    class Config:
-        from_attributes = True
 
 class SignerSummaryPoint(BaseModel):
     title: str
@@ -54,22 +61,34 @@ class SignerSummaryPoint(BaseModel):
     plain_summary: str
     impact: str # "POSITIVE", "ATTENTION", "RISK"
 
+class ComparisonMatrixItem(BaseModel):
+    policy_name: str
+    category: str
+    status: str # "MATCH", "DEVIATION", "MISSING", "PROHIBITED"
+    severity: str
+    company_standard: str
+    agreement_position: str
+    exact_quote: str
+    page_number: Optional[int] = None
+    delta_summary: str
+
 class HumanReviewUpdateRequest(BaseModel):
     human_status: str = Field(..., description="PENDING_REVIEW, REVIEWED_ACCEPTED, REVIEWED_REJECTED, REVIEWED_FLAGGED_FOR_LEGAL")
     human_notes: str = ""
     reviewed_by: str = "Legal Reviewer"
 
 class HumanReviewLogResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     id: str
     review_id: str
+    finding_id: Optional[str] = None
     action: str
     performed_by: str
-    details: dict
+    details: Dict[str, Any]
     timestamp: datetime
-    class Config:
-        from_attributes = True
 
 class ReviewResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     id: str
     filename: str
     file_type: str
@@ -81,7 +100,11 @@ class ReviewResponse(BaseModel):
     deviation_count: int
     missing_count: int
     high_risk_count: int
+    risk_score: int = 0
+    risk_category: str = "LOW"
+    category_scores: Dict[str, int] = Field(default_factory=dict)
     signer_summary: List[SignerSummaryPoint] = Field(default_factory=list)
+    comparison_matrix: List[ComparisonMatrixItem] = Field(default_factory=list)
     human_status: str
     human_notes: str
     reviewed_by: str
@@ -89,22 +112,22 @@ class ReviewResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     findings: List[FindingResponse] = Field(default_factory=list)
-    class Config:
-        from_attributes = True
+    audit_logs: List[HumanReviewLogResponse] = Field(default_factory=list)
 
 class ReviewListResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     id: str
     filename: str
     file_type: str
     created_at: datetime
     overall_status: str
+    risk_score: int = 0
+    risk_category: str = "LOW"
     human_status: str
     match_count: int
     deviation_count: int
     missing_count: int
     high_risk_count: int
-    class Config:
-        from_attributes = True
 
 class DashboardMetrics(BaseModel):
     total_reviews: int
@@ -114,4 +137,28 @@ class DashboardMetrics(BaseModel):
     total_deviations: int
     total_missing_protections: int
     total_high_risk_findings: int
+    avg_risk_score: int = 0
     recent_reviews: List[ReviewListResponse]
+
+class VersionDiffItem(BaseModel):
+    policy_name: str
+    category: str
+    v1_status: str
+    v2_status: str
+    v1_position: str
+    v2_position: str
+    status_change: str # "RESOLVED", "UNCHANGED", "WORSENED", "NEW_MATCH"
+    delta_commentary: str
+
+class LeaseComparisonResponse(BaseModel):
+    v1_review: ReviewListResponse
+    v2_review: ReviewListResponse
+    v1_risk_score: int
+    v2_risk_score: int
+    risk_score_delta: int
+    v1_status: str
+    v2_status: str
+    resolved_deviations_count: int
+    remaining_deviations_count: int
+    differences: List[VersionDiffItem]
+    executive_summary: str

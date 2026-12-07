@@ -21,7 +21,7 @@ class LLMService:
             try:
                 import google.generativeai as genai
                 genai.configure(api_key=settings.GEMINI_API_KEY)
-                model = genai.GenerativeModel("gemini-1.5-flash")
+                model = genai.GenerativeModel(settings.GEMINI_MODEL)
                 
                 prompt = cls._build_prompt(clauses, rules, prohibited_terms, full_text)
                 response = model.generate_content(
@@ -139,21 +139,43 @@ Respond ONLY with valid JSON in this exact structure:
                 f_copy["is_evidence_verified"] = True
                 f_copy["evidence_match_score"] = 1.0
                 f_copy["verification_note"] = "Confirmed missing from document text"
+                processed_findings.append(f_copy)
             else:
                 is_ver, score, note = EvidenceValidator.verify_evidence(f_copy.get("exact_quote", ""), full_text)
-                f_copy["is_evidence_verified"] = is_ver
+                if not is_ver:
+                    # Evidence-First requirement: reject unverified/hallucinated findings
+                    logger.warning(f"Rejected unverified LLM finding '{f_copy.get('clause_name')}': {note}")
+                    continue
+                f_copy["is_evidence_verified"] = True
                 f_copy["evidence_match_score"] = score
                 f_copy["verification_note"] = note
-            
-            processed_findings.append(f_copy)
+                processed_findings.append(f_copy)
 
         if not processed_findings:
             return PolicyEngine.evaluate_rules(clauses, rules, prohibited_terms, full_text)
 
+        # Ensure deterministic policy coverage for MISSING protections and custom Prohibited Terms
+        engine_findings, _, _ = PolicyEngine.evaluate_rules(clauses, rules, prohibited_terms, full_text)
+        existing_names = {f.get("clause_name", "").lower() for f in processed_findings}
+        for ef in engine_findings:
+            if ef["finding_type"] == "MISSING" or ef.get("category") == "Prohibited Term":
+                if ef["clause_name"].lower() not in existing_names:
+                    processed_findings.append(ef)
+                    existing_names.add(ef["clause_name"].lower())
+
+        has_critical = any(f.get("severity") == "CRITICAL" for f in processed_findings)
+        high_risk_count = sum(1 for f in processed_findings if f.get("severity") in ["HIGH", "CRITICAL"])
+        dev_count = sum(1 for f in processed_findings if f.get("finding_type") == "DEVIATION")
+        miss_count = sum(1 for f in processed_findings if f.get("finding_type") == "MISSING")
+
         if llm_status.upper() in ["APPROVED", "PASS", "SUCCESS"]:
             llm_status = "CLEAN"
-        elif llm_status not in ["CLEAN", "REVIEW REQUIRED", "HIGH PRIORITY REVIEW"]:
+        if has_critical or high_risk_count >= 2:
+            llm_status = "HIGH PRIORITY REVIEW"
+        elif dev_count > 0 or miss_count > 0 or high_risk_count > 0:
             llm_status = "REVIEW REQUIRED"
+        elif llm_status not in ["CLEAN", "REVIEW REQUIRED", "HIGH PRIORITY REVIEW"]:
+            llm_status = "CLEAN"
 
         if not llm_signer_summary:
             llm_signer_summary = PolicyEngine._generate_signer_summary(processed_findings, clauses)

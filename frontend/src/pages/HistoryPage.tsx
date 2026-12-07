@@ -2,12 +2,12 @@
 import { Link } from 'react-router-dom';
 import { FileText, Search, Download, Calendar, ArrowRight } from 'lucide-react';
 import { listReviews, getExportUrl } from '../api/client';
-import { Review } from '../types';
+import { ReviewListItem } from '../types';
 import { StatusBadge } from '../components/StatusBadge';
 import { DisclaimerBanner } from '../components/DisclaimerBanner';
 
 export const HistoryPage: React.FC = () => {
-  const [reviews, setReviews] = useState<Review[]>([]);
+  const [reviews, setReviews] = useState<ReviewListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -69,6 +69,7 @@ export const HistoryPage: React.FC = () => {
                   <th className="px-5 py-3.5">Agreement Name</th>
                   <th className="px-5 py-3.5">Review Date</th>
                   <th className="px-5 py-3.5">AI Status</th>
+                  <th className="px-5 py-3.5">Risk Score</th>
                   <th className="px-5 py-3.5">Findings Breakdown</th>
                   <th className="px-5 py-3.5">Human Decision</th>
                   <th className="px-5 py-3.5 text-right">Actions</th>
@@ -86,6 +87,21 @@ export const HistoryPage: React.FC = () => {
                     </td>
                     <td className="px-5 py-4">
                       <StatusBadge status={r.overall_status} size="sm" />
+                    </td>
+                    <td className="px-5 py-4 font-bold text-xs">
+                      <span
+                        className={
+                          r.risk_score >= 70
+                            ? 'text-red-400'
+                            : r.risk_score >= 45
+                            ? 'text-orange-400'
+                            : r.risk_score >= 20
+                            ? 'text-amber-400'
+                            : 'text-emerald-400'
+                        }
+                      >
+                        {r.risk_score}/100
+                      </span>
                     </td>
                     <td className="px-5 py-4 text-xs text-slate-300">
                       <span className="text-emerald-400 font-semibold">{r.match_count}</span> M /{' '}

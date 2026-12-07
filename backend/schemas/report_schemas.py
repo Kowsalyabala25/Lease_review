@@ -1,7 +1,7 @@
-from datetime import datetime
-from typing import List, Optional
+﻿from datetime import datetime
+from typing import List, Optional, Dict, Any
 from pydantic import BaseModel
-from schemas.review_schemas import FindingResponse, SignerSummaryPoint
+from schemas.review_schemas import FindingResponse, SignerSummaryPoint, ComparisonMatrixItem, HumanReviewLogResponse
 
 class FullReportResponse(BaseModel):
     review_id: str
@@ -14,7 +14,12 @@ class FullReportResponse(BaseModel):
         "Final decisions must be made by a human reviewer."
     )
     overall_status: str
+    risk_score: int
+    risk_category: str
+    category_scores: Dict[str, int]
     metrics: dict
     signer_summary: List[SignerSummaryPoint]
+    comparison_matrix: List[ComparisonMatrixItem]
     findings: List[FindingResponse]
     human_adjudication: dict
+    audit_trail: List[HumanReviewLogResponse]

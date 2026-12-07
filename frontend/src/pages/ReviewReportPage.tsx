@@ -1,27 +1,33 @@
 ﻿import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { Download, FileText, UserCheck, ShieldCheck, Filter, ArrowLeft, ExternalLink, Calendar, Layers } from 'lucide-react';
-import { getReview, getExportUrl } from '../api/client';
-import { Review, Finding } from '../types';
+import { Download, UserCheck, ArrowLeft, Calendar, Layers, GitCompare, ShieldAlert, Table2, Clock, ListChecks } from 'lucide-react';
+import { getReview, getExportUrl, getAuditTrail } from '../api/client';
+import { Review, HumanReviewLog } from '../types';
 import { StatusBadge } from '../components/StatusBadge';
 import { DisclaimerBanner } from '../components/DisclaimerBanner';
 import { MetricsCards } from '../components/MetricsCards';
 import { SignerSummaryCard } from '../components/SignerSummaryCard';
 import { FindingCard } from '../components/FindingCard';
 import { HumanReviewModal } from '../components/HumanReviewModal';
+import { RiskHeatmap } from '../components/RiskHeatmap';
+import { ComparisonTable } from '../components/ComparisonTable';
+import { AuditTrailTimeline } from '../components/AuditTrailTimeline';
 
 export const ReviewReportPage: React.FC = () => {
   const { reviewId } = useParams<{ reviewId: string }>();
   const [review, setReview] = useState<Review | null>(null);
+  const [auditLogs, setAuditLogs] = useState<HumanReviewLog[]>([]);
   const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<'FINDINGS' | 'MATRIX' | 'AUDIT'>('FINDINGS');
   const [filterType, setFilterType] = useState<'ALL' | 'DEVIATIONS' | 'MISSING' | 'MATCHES' | 'HIGH_RISK'>('ALL');
   const [adjudicateOpen, setAdjudicateOpen] = useState(false);
 
   const fetchReview = async () => {
     if (!reviewId) return;
     try {
-      const data = await getReview(reviewId);
+      const [data, logs] = await Promise.all([getReview(reviewId), getAuditTrail(reviewId)]);
       setReview(data);
+      setAuditLogs(logs);
     } catch (err) {
       console.error(err);
     } finally {
@@ -94,7 +100,15 @@ export const ReviewReportPage: React.FC = () => {
               className="text-indigo-400 hover:text-indigo-300 font-medium flex items-center space-x-1"
             >
               <Layers className="w-3.5 h-3.5" />
-              <span>Open Clause Viewer</span>
+              <span>Evidence Viewer</span>
+            </Link>
+            <span>•</span>
+            <Link
+              to="/compare"
+              className="text-indigo-400 hover:text-indigo-300 font-medium flex items-center space-x-1"
+            >
+              <GitCompare className="w-3.5 h-3.5" />
+              <span>Compare Version</span>
             </Link>
           </div>
         </div>
@@ -153,82 +167,137 @@ export const ReviewReportPage: React.FC = () => {
         highRiskCount={review.high_risk_count}
       />
 
+      {/* Risk Score & Category Heatmap */}
+      <RiskHeatmap
+        riskScore={review.risk_score || 0}
+        riskCategory={review.risk_category || 'LOW'}
+        categoryScores={review.category_scores || {}}
+      />
+
       {/* Signer-Friendly 3-4 Key Points Summary */}
       <SignerSummaryCard points={review.signer_summary} />
 
-      {/* Findings Section */}
-      <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-bold text-white">Clause-by-Clause Findings</h2>
-            <p className="text-xs text-slate-400">
-              Grounded findings with exact quotes and company policy comparison
-            </p>
-          </div>
+      {/* Section Navigation Tabs */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
+        <button
+          onClick={() => setActiveTab('FINDINGS')}
+          className={`flex items-center space-x-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
+            activeTab === 'FINDINGS'
+              ? 'bg-indigo-600 text-white shadow-sm'
+              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+          }`}
+        >
+          <ListChecks className="w-4 h-4" />
+          <span>Clause Findings ({review.findings.length})</span>
+        </button>
 
-          {/* Filter Pills */}
-          <div className="flex items-center space-x-1 bg-slate-900 border border-slate-800 p-1 rounded-xl">
-            <button
-              onClick={() => setFilterType('ALL')}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
-                filterType === 'ALL' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              All ({review.findings.length})
-            </button>
-            <button
-              onClick={() => setFilterType('DEVIATIONS')}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
-                filterType === 'DEVIATIONS' ? 'bg-red-600 text-white' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Deviations ({review.deviation_count})
-            </button>
-            <button
-              onClick={() => setFilterType('MISSING')}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
-                filterType === 'MISSING' ? 'bg-amber-600 text-white' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Missing ({review.missing_count})
-            </button>
-            <button
-              onClick={() => setFilterType('MATCHES')}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
-                filterType === 'MATCHES' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Matches ({review.match_count})
-            </button>
-            <button
-              onClick={() => setFilterType('HIGH_RISK')}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
-                filterType === 'HIGH_RISK' ? 'bg-rose-600 text-white' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              High Risk ({review.high_risk_count})
-            </button>
-          </div>
-        </div>
+        <button
+          onClick={() => setActiveTab('MATRIX')}
+          className={`flex items-center space-x-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
+            activeTab === 'MATRIX'
+              ? 'bg-indigo-600 text-white shadow-sm'
+              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+          }`}
+        >
+          <Table2 className="w-4 h-4" />
+          <span>Standard vs. Agreement Matrix ({review.comparison_matrix?.length || 0})</span>
+        </button>
 
-        {/* Findings List */}
-        {filteredFindings.length === 0 ? (
-          <div className="bg-slate-900 border border-slate-800 rounded-xl p-8 text-center text-slate-400 text-sm">
-            No findings in this category.
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {filteredFindings.map((finding) => (
-              <FindingCard
-                key={finding.id}
-                finding={finding}
-                reviewId={review.id}
-                onUpdate={fetchReview}
-              />
-            ))}
-          </div>
-        )}
+        <button
+          onClick={() => setActiveTab('AUDIT')}
+          className={`flex items-center space-x-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
+            activeTab === 'AUDIT'
+              ? 'bg-purple-600 text-white shadow-sm'
+              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+          }`}
+        >
+          <Clock className="w-4 h-4" />
+          <span>SQLite Audit Trail ({auditLogs.length})</span>
+        </button>
       </div>
+
+      {/* Findings Section */}
+      {activeTab === 'FINDINGS' && (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-bold text-white">Clause-by-Clause Findings</h2>
+              <p className="text-xs text-slate-400">
+                Grounded findings with exact quotes, page numbers, and human adjudication actions
+              </p>
+            </div>
+
+            {/* Filter Pills */}
+            <div className="flex flex-wrap items-center gap-1 bg-slate-900 border border-slate-800 p-1 rounded-xl">
+              <button
+                onClick={() => setFilterType('ALL')}
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                  filterType === 'ALL' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                All ({review.findings.length})
+              </button>
+              <button
+                onClick={() => setFilterType('DEVIATIONS')}
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                  filterType === 'DEVIATIONS' ? 'bg-red-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Deviations ({review.deviation_count})
+              </button>
+              <button
+                onClick={() => setFilterType('MISSING')}
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                  filterType === 'MISSING' ? 'bg-amber-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Missing ({review.missing_count})
+              </button>
+              <button
+                onClick={() => setFilterType('MATCHES')}
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                  filterType === 'MATCHES' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Matches ({review.match_count})
+              </button>
+              <button
+                onClick={() => setFilterType('HIGH_RISK')}
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                  filterType === 'HIGH_RISK' ? 'bg-rose-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                High Risk ({review.high_risk_count})
+              </button>
+            </div>
+          </div>
+
+          {filteredFindings.length === 0 ? (
+            <div className="bg-slate-900 border border-slate-800 rounded-xl p-8 text-center text-slate-400 text-sm">
+              No findings in this category.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredFindings.map((finding) => (
+                <FindingCard
+                  key={finding.id}
+                  finding={finding}
+                  reviewId={review.id}
+                  onUpdate={fetchReview}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'MATRIX' && (
+        <ComparisonTable matrix={review.comparison_matrix || []} />
+      )}
+
+      {activeTab === 'AUDIT' && (
+        <AuditTrailTimeline logs={auditLogs} />
+      )}
 
       {/* Human Review Adjudication Modal */}
       <HumanReviewModal

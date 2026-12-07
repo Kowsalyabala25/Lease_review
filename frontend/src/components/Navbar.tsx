@@ -1,6 +1,6 @@
 ﻿import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { Scale, LayoutDashboard, PlusCircle, History, Sliders, ShieldAlert } from 'lucide-react';
+import { Scale, LayoutDashboard, PlusCircle, History, Sliders, GitCompare } from 'lucide-react';
 
 export const Navbar: React.FC = () => {
   return (
@@ -63,6 +63,20 @@ export const Navbar: React.FC = () => {
             >
               <History className="w-4 h-4" />
               <span>History</span>
+            </NavLink>
+
+            <NavLink
+              to="/compare"
+              className={({ isActive }) =>
+                `flex items-center space-x-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                  isActive
+                    ? 'bg-indigo-600/20 text-indigo-400 border border-indigo-500/30'
+                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`
+              }
+            >
+              <GitCompare className="w-4 h-4" />
+              <span>Compare</span>
             </NavLink>
 
             <NavLink

@@ -81,4 +81,38 @@ def test_clean_lease_evaluation():
     findings, summary, status = PolicyEngine.evaluate_rules(clauses, rules, prohibited, clean_text)
     
     assert status == "CLEAN"
+    assert status != "APPROVED"
     assert all(f["finding_type"] == "MATCH" for f in findings)
+    score, risk_cat, cat_scores = PolicyEngine.calculate_risk_score(findings)
+    assert score == 0
+    assert risk_cat == "LOW"
+
+def test_risk_score_calculation_and_unverified_exclusion():
+    findings = [
+        {"finding_type": "DEVIATION", "severity": "CRITICAL", "category": "Prohibited Term", "clause_name": "Prohibited Term: X", "is_evidence_verified": True},
+        {"finding_type": "MISSING", "severity": "HIGH", "category": "Financial", "clause_name": "Deposit Return Timeline", "is_evidence_verified": True},
+        {"finding_type": "DEVIATION", "severity": "HIGH", "category": "Financial", "clause_name": "Fake Unverified", "is_evidence_verified": False},
+        {"finding_type": "MATCH", "severity": "LOW", "category": "Maintenance & Repairs", "clause_name": "Maintenance", "is_evidence_verified": True},
+    ]
+    score, risk_cat, cat_scores = PolicyEngine.calculate_risk_score(findings)
+    assert score == 55  # 35 (CRITICAL) + 20 (MISSING HIGH); unverified ignored, MATCH ignored
+    assert risk_cat == "ELEVATED"
+    assert cat_scores["Prohibited Terms"] == 35
+    assert cat_scores["Financial"] == 20
+
+def test_custom_prohibited_term_and_comparison_matrix():
+    custom_text = """SECTION 1: DISPUTE RESOLUTION
+Tenant agrees to mandatory binding arbitration for all disputes under this agreement.
+SECTION 2: SECURITY DEPOSIT
+Tenant shall deposit two (2) months' base rent, and Landlord shall return the security deposit within thirty (30) days."""
+    parsed_doc = {"raw_text": custom_text, "pages": [{"page_number": 1, "lines": custom_text.splitlines()}]}
+    clauses = ClauseSplitter.split(parsed_doc)
+    custom_prohibited = [
+        {"id": "PROHIBITED_ARB", "term": "Binding Arbitration", "description": "Mandatory arbitration is prohibited.", "severity": "HIGH", "is_active": True}
+    ]
+    findings, _, status = PolicyEngine.evaluate_rules(clauses, rules, custom_prohibited, custom_text)
+    assert status in ["REVIEW REQUIRED", "HIGH PRIORITY REVIEW"]
+    assert any("Binding Arbitration" in f["clause_name"] and f["finding_type"] == "DEVIATION" for f in findings)
+
+    matrix = PolicyEngine.generate_comparison_matrix(findings, rules, custom_prohibited)
+    assert any(item["policy_name"] == "Prohibited: Binding Arbitration" and item["status"] == "PROHIBITED" for item in matrix)

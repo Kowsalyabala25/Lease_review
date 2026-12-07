@@ -1,5 +1,18 @@
 ﻿import axios from 'axios';
-import { Review, CompanyStandards, DashboardMetrics, PolicyRule, ProhibitedTerm, ExtractedClause, Finding } from '../types';
+import {
+  Review,
+  ReviewListItem,
+  CompanyStandards,
+  DashboardMetrics,
+  PolicyRule,
+  ProhibitedTerm,
+  ExtractedClause,
+  Finding,
+  FindingAdjudicationRequest,
+  HumanReviewLog,
+  LeaseComparisonResponse,
+  SeverityLevel,
+} from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
 
@@ -15,8 +28,8 @@ export const getDashboardMetrics = async (): Promise<DashboardMetrics> => {
   return response.data;
 };
 
-export const listReviews = async (): Promise<Review[]> => {
-  const response = await api.get<Review[]>('/reviews');
+export const listReviews = async (): Promise<ReviewListItem[]> => {
+  const response = await api.get<ReviewListItem[]>('/reviews');
   return response.data;
 };
 
@@ -52,12 +65,31 @@ export const adjudicateReview = async (
   return response.data;
 };
 
+export const adjudicateFinding = async (
+  reviewId: string,
+  findingId: string,
+  payload: FindingAdjudicationRequest
+): Promise<Finding> => {
+  const response = await api.post<Finding>(`/reviews/${reviewId}/findings/${findingId}/adjudicate`, payload);
+  return response.data;
+};
+
 export const overrideFinding = async (
   reviewId: string,
   findingId: string,
   payload: { override_type: string; comment: string; reviewer_name: string }
 ): Promise<Finding> => {
   const response = await api.post<Finding>(`/reviews/${reviewId}/findings/${findingId}/override`, payload);
+  return response.data;
+};
+
+export const getAuditTrail = async (reviewId: string): Promise<HumanReviewLog[]> => {
+  const response = await api.get<HumanReviewLog[]>(`/reviews/${reviewId}/audit-trail`);
+  return response.data;
+};
+
+export const compareLeases = async (v1Id: string, v2Id: string): Promise<LeaseComparisonResponse> => {
+  const response = await api.post<LeaseComparisonResponse>(`/reviews/compare?v1_id=${v1Id}&v2_id=${v2Id}`);
   return response.data;
 };
 
@@ -71,9 +103,22 @@ export const updatePolicyRule = async (ruleId: string, data: Partial<PolicyRule>
   return response.data;
 };
 
+export const createProhibitedTerm = async (data: {
+  term: string;
+  description: string;
+  severity: SeverityLevel;
+}): Promise<ProhibitedTerm> => {
+  const response = await api.post<ProhibitedTerm>('/policies/prohibited-terms', data);
+  return response.data;
+};
+
 export const updateProhibitedTerm = async (termId: string, data: Partial<ProhibitedTerm>): Promise<ProhibitedTerm> => {
   const response = await api.put<ProhibitedTerm>(`/policies/prohibited-terms/${termId}`, data);
   return response.data;
+};
+
+export const deleteProhibitedTerm = async (termId: string): Promise<void> => {
+  await api.delete(`/policies/prohibited-terms/${termId}`);
 };
 
 export const getExportUrl = (reviewId: string, format: 'pdf' | 'json'): string => {

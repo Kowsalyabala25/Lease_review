@@ -52,19 +52,28 @@ export const DashboardPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center space-x-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             onClick={() => handleQuickDemo('demo')}
             disabled={sampleLoading}
-            className="flex items-center space-x-1.5 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-sm font-medium transition-colors shadow-sm"
+            className="flex items-center space-x-1.5 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold transition-colors shadow-sm"
           >
             <Zap className="w-4 h-4 text-amber-400" />
-            <span>{sampleLoading ? 'Analyzing...' : 'Run Hackathon Demo Lease'}</span>
+            <span>{sampleLoading ? 'Analyzing...' : 'Demo Risk Lease'}</span>
+          </button>
+
+          <button
+            onClick={() => handleQuickDemo('clean')}
+            disabled={sampleLoading}
+            className="flex items-center space-x-1.5 px-4 py-2 bg-emerald-950/50 hover:bg-emerald-900/50 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-semibold transition-colors shadow-sm"
+          >
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            <span>{sampleLoading ? 'Analyzing...' : 'Demo CLEAN Lease'}</span>
           </button>
 
           <Link
             to="/new"
-            className="flex items-center space-x-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-indigo-600/30"
+            className="flex items-center space-x-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold transition-all shadow-lg shadow-indigo-600/30"
           >
             <PlusCircle className="w-4 h-4" />
             <span>Upload Lease</span>
@@ -145,6 +154,7 @@ export const DashboardPage: React.FC = () => {
                 <tr>
                   <th className="px-4 py-3">Document Name</th>
                   <th className="px-4 py-3">AI Overall Status</th>
+                  <th className="px-4 py-3">Risk Score</th>
                   <th className="px-4 py-3">Deviations</th>
                   <th className="px-4 py-3">Missing</th>
                   <th className="px-4 py-3">Human Status</th>
@@ -160,6 +170,21 @@ export const DashboardPage: React.FC = () => {
                     </td>
                     <td className="px-4 py-3.5">
                       <StatusBadge status={r.overall_status} size="sm" />
+                    </td>
+                    <td className="px-4 py-3.5 font-bold">
+                      <span
+                        className={
+                          r.risk_score >= 70
+                            ? 'text-red-400'
+                            : r.risk_score >= 45
+                            ? 'text-orange-400'
+                            : r.risk_score >= 20
+                            ? 'text-amber-400'
+                            : 'text-emerald-400'
+                        }
+                      >
+                        {r.risk_score}/100
+                      </span>
                     </td>
                     <td className="px-4 py-3.5">
                       {r.deviation_count > 0 ? (

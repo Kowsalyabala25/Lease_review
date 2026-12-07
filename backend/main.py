@@ -2,15 +2,16 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from database import engine, Base, SessionLocal
+from database import engine, Base, SessionLocal, ensure_sqlite_schema
 from config import settings
 from api import api_router
 from api.policies import init_default_policies_if_empty
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Initialize database tables
+    # Initialize database tables and apply non-destructive column migrations
     Base.metadata.create_all(bind=engine)
+    ensure_sqlite_schema()
     db = SessionLocal()
     try:
         init_default_policies_if_empty(db)

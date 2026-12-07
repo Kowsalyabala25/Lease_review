@@ -2,6 +2,8 @@
 export type FindingType = 'MATCH' | 'DEVIATION' | 'MISSING';
 export type ReviewOverallStatus = 'CLEAN' | 'REVIEW REQUIRED' | 'HIGH PRIORITY REVIEW';
 export type HumanStatus = 'PENDING_REVIEW' | 'REVIEWED_ACCEPTED' | 'REVIEWED_REJECTED' | 'REVIEWED_FLAGGED_FOR_LEGAL';
+export type HumanFindingAction = 'PENDING' | 'KEEP_AS_FLAGGED' | 'RESOLVE_DEVIATION' | 'OVERRIDE_SEVERITY' | 'DISMISS_FINDING';
+export type RiskCategory = 'LOW' | 'MODERATE' | 'ELEVATED' | 'CRITICAL';
 
 export interface Finding {
   id: string;
@@ -21,10 +23,42 @@ export interface Finding {
   is_evidence_verified: boolean;
   evidence_match_score: number;
   verification_note: string;
+  human_action: HumanFindingAction;
   human_override: boolean;
   human_override_type?: string | null;
   human_override_comment: string;
+  resolved_by?: string | null;
+  resolved_at?: string | null;
   created_at: string;
+}
+
+export interface FindingAdjudicationRequest {
+  action: HumanFindingAction;
+  override_severity?: SeverityLevel;
+  rationale: string;
+  reviewer_name: string;
+}
+
+export interface ComparisonMatrixItem {
+  policy_name: string;
+  category: string;
+  status: 'MATCH' | 'DEVIATION' | 'MISSING' | 'PROHIBITED';
+  severity: SeverityLevel;
+  company_standard: string;
+  agreement_position: string;
+  exact_quote: string;
+  page_number?: number | null;
+  delta_summary: string;
+}
+
+export interface HumanReviewLog {
+  id: string;
+  review_id: string;
+  finding_id?: string | null;
+  action: string;
+  performed_by: string;
+  details: Record<string, any>;
+  timestamp: string;
 }
 
 export interface SignerSummaryPoint {
@@ -59,7 +93,11 @@ export interface Review {
   deviation_count: number;
   missing_count: number;
   high_risk_count: number;
+  risk_score: number;
+  risk_category: RiskCategory;
+  category_scores: Record<string, number>;
   signer_summary: SignerSummaryPoint[];
+  comparison_matrix: ComparisonMatrixItem[];
   human_status: HumanStatus;
   human_notes: string;
   reviewed_by: string;
@@ -67,6 +105,22 @@ export interface Review {
   created_at: string;
   updated_at: string;
   findings: Finding[];
+  audit_logs: HumanReviewLog[];
+}
+
+export interface ReviewListItem {
+  id: string;
+  filename: string;
+  file_type: string;
+  created_at: string;
+  overall_status: ReviewOverallStatus;
+  risk_score: number;
+  risk_category: RiskCategory;
+  human_status: HumanStatus;
+  match_count: number;
+  deviation_count: number;
+  missing_count: number;
+  high_risk_count: number;
 }
 
 export interface PolicyRule {
@@ -111,5 +165,31 @@ export interface DashboardMetrics {
   total_deviations: number;
   total_missing_protections: number;
   total_high_risk_findings: number;
-  recent_reviews: Review[];
+  avg_risk_score: number;
+  recent_reviews: ReviewListItem[];
+}
+
+export interface VersionDiffItem {
+  policy_name: string;
+  category: string;
+  v1_status: string;
+  v2_status: string;
+  v1_position: string;
+  v2_position: string;
+  status_change: 'RESOLVED' | 'UNCHANGED' | 'WORSENED' | 'NEW_MATCH';
+  delta_commentary: string;
+}
+
+export interface LeaseComparisonResponse {
+  v1_review: ReviewListItem;
+  v2_review: ReviewListItem;
+  v1_risk_score: number;
+  v2_risk_score: number;
+  risk_score_delta: number;
+  v1_status: ReviewOverallStatus;
+  v2_status: ReviewOverallStatus;
+  resolved_deviations_count: number;
+  remaining_deviations_count: number;
+  differences: VersionDiffItem[];
+  executive_summary: string;
 }

@@ -1,4 +1,4 @@
-from datetime import datetime
+﻿from datetime import datetime
 from sqlalchemy import Column, String, Integer, Float, Boolean, DateTime, ForeignKey, Text, JSON
 from sqlalchemy.orm import relationship
 from database import Base
@@ -22,6 +22,11 @@ class Review(Base):
     deviation_count = Column(Integer, default=0)
     missing_count = Column(Integer, default=0)
     high_risk_count = Column(Integer, default=0)
+    
+    # Risk Assessment (0 - 100)
+    risk_score = Column(Integer, default=0) # 0 to 100
+    risk_category = Column(String, default="LOW") # "LOW", "MODERATE", "ELEVATED", "CRITICAL"
+    category_scores = Column(JSON, default=dict) # e.g. {"Financial": 35, "Term & Termination": 20}
     
     # 3-4 point signer summary
     signer_summary = Column(JSON, default=list)
@@ -83,10 +88,14 @@ class Finding(Base):
     evidence_match_score = Column(Float, default=1.0) # 0.0 to 1.0
     verification_note = Column(String, default="Verified in document text")
     
-    # Human override
+    # Human adjudication & override
+    # Actions: "PENDING", "KEEP_AS_FLAGGED", "RESOLVE_DEVIATION", "OVERRIDE_SEVERITY", "DISMISS_FINDING"
+    human_action = Column(String, default="PENDING")
     human_override = Column(Boolean, default=False)
-    human_override_type = Column(String, nullable=True) # "DISMISSED", "CONFIRMED", "MODIFIED"
+    human_override_type = Column(String, nullable=True)
     human_override_comment = Column(Text, default="")
+    resolved_by = Column(String, nullable=True)
+    resolved_at = Column(DateTime, nullable=True)
     
     created_at = Column(DateTime, default=datetime.utcnow)
 
@@ -128,9 +137,10 @@ class HumanReviewLog(Base):
 
     id = Column(String, primary_key=True, index=True)
     review_id = Column(String, ForeignKey("reviews.id"), nullable=False)
-    action = Column(String, nullable=False) # "STATUS_UPDATE", "NOTE_ADDED", "FINDING_OVERRIDE"
+    finding_id = Column(String, nullable=True)
+    action = Column(String, nullable=False) # "STATUS_UPDATE", "NOTE_ADDED", "FINDING_ADJUDICATION", "OVERRIDE"
     performed_by = Column(String, default="Legal Operations Specialist")
-    details = Column(JSON, default=dict)
+    details = Column(JSON, default=dict) # Contains action_type, old_value, new_value, reason, etc.
     timestamp = Column(DateTime, default=datetime.utcnow)
 
     review = relationship("Review", back_populates="audit_logs")

@@ -1,6 +1,6 @@
-from datetime import datetime
+﻿from datetime import datetime
 from typing import List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 class PolicyRuleBase(BaseModel):
     id: str
@@ -36,9 +36,8 @@ class PolicyRuleUpdate(BaseModel):
     is_active: Optional[bool] = None
 
 class PolicyRuleResponse(PolicyRuleBase):
+    model_config = ConfigDict(from_attributes=True)
     updated_at: Optional[datetime] = None
-    class Config:
-        from_attributes = True
 
 class ProhibitedTermBase(BaseModel):
     id: str
@@ -47,6 +46,11 @@ class ProhibitedTermBase(BaseModel):
     severity: str = "CRITICAL"
     is_active: bool = True
 
+class ProhibitedTermCreate(BaseModel):
+    term: str
+    description: str
+    severity: str = "CRITICAL"
+
 class ProhibitedTermUpdate(BaseModel):
     term: Optional[str] = None
     description: Optional[str] = None
@@ -54,9 +58,8 @@ class ProhibitedTermUpdate(BaseModel):
     is_active: Optional[bool] = None
 
 class ProhibitedTermResponse(ProhibitedTermBase):
+    model_config = ConfigDict(from_attributes=True)
     updated_at: Optional[datetime] = None
-    class Config:
-        from_attributes = True
 
 class CompanyStandardsResponse(BaseModel):
     rules: List[PolicyRuleResponse]

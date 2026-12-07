@@ -27,6 +27,8 @@ wheels/
 # Uploads and temporary files
 uploads/*
 !uploads/.gitkeep
+backend/uploads/*
+!backend/uploads/.gitkeep
 
 # Environment variables
 .env

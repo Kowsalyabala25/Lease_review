@@ -7,6 +7,7 @@ import { ReviewReportPage } from './pages/ReviewReportPage';
 import { ClauseViewerPage } from './pages/ClauseViewerPage';
 import { CompanyStandardsPage } from './pages/CompanyStandardsPage';
 import { HistoryPage } from './pages/HistoryPage';
+import { LeaseComparePage } from './pages/LeaseComparePage';
 
 export const App: React.FC = () => {
   return (
@@ -19,6 +20,7 @@ export const App: React.FC = () => {
             <Route path="/new" element={<NewReviewPage />} />
             <Route path="/reviews/:reviewId" element={<ReviewReportPage />} />
             <Route path="/reviews/:reviewId/viewer" element={<ClauseViewerPage />} />
+            <Route path="/compare" element={<LeaseComparePage />} />
             <Route path="/standards" element={<CompanyStandardsPage />} />
             <Route path="/history" element={<HistoryPage />} />
           </Routes>

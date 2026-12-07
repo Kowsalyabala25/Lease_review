@@ -1,13 +1,85 @@
 ﻿import React, { useEffect, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, BookOpen, Layers, ShieldCheck, AlertTriangle } from 'lucide-react';
+import { useParams, useSearchParams, Link } from 'react-router-dom';
+import { ArrowLeft, ShieldCheck, CheckCircle2, AlertCircle, HelpCircle } from 'lucide-react';
 import { getReview, getReviewClauses } from '../api/client';
-import { Review, ExtractedClause } from '../types';
+import { Review, ExtractedClause, Finding } from '../types';
 import { DisclaimerBanner } from '../components/DisclaimerBanner';
 import { StatusBadge } from '../components/StatusBadge';
+import { SeverityBadge } from '../components/SeverityBadge';
+
+function renderHighlightedText(text: string, findings: Finding[], targetQuote?: string | null) {
+  const quotesToHighlight = findings
+    .filter((f) => f.exact_quote && f.exact_quote.trim().length > 0)
+    .map((f) => ({
+      quote: f.exact_quote.trim(),
+      type: f.finding_type,
+      clauseName: f.clause_name,
+    }));
+
+  if (targetQuote && targetQuote.trim().length > 0 && !quotesToHighlight.some((q) => q.quote === targetQuote.trim())) {
+    quotesToHighlight.unshift({ quote: targetQuote.trim(), type: 'DEVIATION', clauseName: 'Selected Evidence' });
+  }
+
+  if (quotesToHighlight.length === 0) {
+    return <span>{text}</span>;
+  }
+
+  // Highlight first matching quote cleanly (and iteratively split if multiple)
+  type Segment = { text: string; highlight?: { type: string; clauseName: string } };
+  let segments: Segment[] = [{ text }];
+
+  for (const item of quotesToHighlight) {
+    const nextSegments: Segment[] = [];
+    for (const seg of segments) {
+      if (seg.highlight) {
+        nextSegments.push(seg);
+        continue;
+      }
+      const idx = seg.text.indexOf(item.quote);
+      if (idx === -1) {
+        nextSegments.push(seg);
+      } else {
+        if (idx > 0) nextSegments.push({ text: seg.text.slice(0, idx) });
+        nextSegments.push({
+          text: seg.text.slice(idx, idx + item.quote.length),
+          highlight: { type: item.type, clauseName: item.clauseName },
+        });
+        const after = seg.text.slice(idx + item.quote.length);
+        if (after.length > 0) nextSegments.push({ text: after });
+      }
+    }
+    segments = nextSegments;
+  }
+
+  return (
+    <>
+      {segments.map((seg, i) =>
+        seg.highlight ? (
+          <mark
+            key={i}
+            title={`Verified Evidence: ${seg.highlight.clauseName}`}
+            className={
+              seg.highlight.type === 'MATCH'
+                ? 'bg-emerald-500/25 text-emerald-200 border-b-2 border-emerald-400 px-1 rounded-sm'
+                : 'bg-amber-500/30 text-amber-100 border-b-2 border-amber-400 px-1 rounded-sm'
+            }
+          >
+            {seg.text}
+          </mark>
+        ) : (
+          <span key={i}>{seg.text}</span>
+        )
+      )}
+    </>
+  );
+}
 
 export const ClauseViewerPage: React.FC = () => {
   const { reviewId } = useParams<{ reviewId: string }>();
+  const [searchParams] = useSearchParams();
+  const initialClauseId = searchParams.get('clauseId');
+  const targetQuote = searchParams.get('quote');
+
   const [review, setReview] = useState<Review | null>(null);
   const [clauses, setClauses] = useState<ExtractedClause[]>([]);
   const [selectedClause, setSelectedClause] = useState<ExtractedClause | null>(null);
@@ -23,7 +95,12 @@ export const ClauseViewerPage: React.FC = () => {
         ]);
         setReview(revData);
         setClauses(clauseData);
-        if (clauseData.length > 0) setSelectedClause(clauseData[0]);
+        if (initialClauseId) {
+          const match = clauseData.find((c) => c.id === initialClauseId);
+          setSelectedClause(match || clauseData[0] || null);
+        } else if (clauseData.length > 0) {
+          setSelectedClause(clauseData[0]);
+        }
       } catch (err) {
         console.error(err);
       } finally {
@@ -31,10 +108,10 @@ export const ClauseViewerPage: React.FC = () => {
       }
     };
     load();
-  }, [reviewId]);
+  }, [reviewId, initialClauseId]);
 
   if (loading) {
-    return <div className="p-8 text-center text-slate-400">Loading agreement clauses...</div>;
+    return <div className="p-8 text-center text-slate-400">Loading agreement evidence viewer...</div>;
   }
 
   if (!review) {
@@ -44,20 +121,23 @@ export const ClauseViewerPage: React.FC = () => {
   const selectedFindings = review.findings.filter(
     (f) => f.clause_id === selectedClause?.id
   );
+  const missingFindings = review.findings.filter((f) => f.finding_type === 'MISSING');
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <DisclaimerBanner compact />
 
       {/* Header */}
-      <div className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-xl p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 border border-slate-800 rounded-xl p-4">
         <div className="flex items-center space-x-3">
           <Link to={`/reviews/${review.id}`} className="text-slate-400 hover:text-white">
             <ArrowLeft className="w-5 h-5" />
           </Link>
           <div>
-            <h2 className="text-lg font-bold text-white">{review.filename} — Clause Navigator</h2>
-            <p className="text-xs text-slate-400">Explore extracted text and matched AI findings side-by-side</p>
+            <h2 className="text-lg font-bold text-white">{review.filename} — Evidence Grounding Viewer</h2>
+            <p className="text-xs text-slate-400">
+              Inspect extracted clauses with inline highlighted verbatim quotes and verified page numbers
+            </p>
           </div>
         </div>
         <StatusBadge status={review.overall_status} size="sm" />
@@ -71,7 +151,8 @@ export const ClauseViewerPage: React.FC = () => {
             Agreement Clauses ({clauses.length})
           </span>
           {clauses.map((c) => {
-            const hasFindings = review.findings.some((f) => f.clause_id === c.id);
+            const clauseFindings = review.findings.filter((f) => f.clause_id === c.id);
+            const hasDeviation = clauseFindings.some((f) => f.finding_type === 'DEVIATION');
             const isSelected = selectedClause?.id === c.id;
 
             return (
@@ -85,41 +166,74 @@ export const ClauseViewerPage: React.FC = () => {
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold truncate max-w-[200px]">{c.title}</span>
-                  <span className="text-[10px] text-slate-400">P.{c.start_page}</span>
+                  <span className="text-xs font-semibold truncate max-w-[210px]">{c.title}</span>
+                  <span className="text-[10px] font-semibold bg-slate-800 text-indigo-300 px-1.5 py-0.5 rounded">
+                    Page {c.start_page}
+                  </span>
                 </div>
-                <div className="flex items-center space-x-2 mt-1">
+                <div className="flex items-center space-x-2 mt-1.5">
                   <span className="text-[10px] bg-slate-800 px-1.5 py-0.5 rounded text-slate-400">
                     {c.category}
                   </span>
-                  {hasFindings && (
-                    <span className="text-[10px] bg-red-500/20 text-red-300 px-1.5 py-0.5 rounded border border-red-500/30">
-                      Findings
+                  {clauseFindings.length > 0 && (
+                    <span
+                      className={`text-[10px] px-1.5 py-0.5 rounded border ${
+                        hasDeviation
+                          ? 'bg-red-500/20 text-red-300 border-red-500/30'
+                          : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                      }`}
+                    >
+                      {clauseFindings.length} Verified Quote{clauseFindings.length > 1 ? 's' : ''}
                     </span>
                   )}
                 </div>
               </button>
             );
           })}
+
+          {missingFindings.length > 0 && (
+            <div className="pt-4 mt-4 border-t border-slate-800 space-y-2">
+              <span className="text-xs font-bold text-amber-400 uppercase tracking-wider px-2 block">
+                Missing Clauses ({missingFindings.length})
+              </span>
+              {missingFindings.map((mf) => (
+                <div
+                  key={mf.id}
+                  className="p-3 rounded-xl border border-amber-500/30 bg-amber-950/15 text-xs space-y-1"
+                >
+                  <div className="flex items-center space-x-1.5 text-amber-300 font-bold">
+                    <HelpCircle className="w-3.5 h-3.5" />
+                    <span>{mf.clause_name}</span>
+                  </div>
+                  <p className="text-[11px] text-amber-200/80">MISSING FROM AGREEMENT (No page / quote)</p>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* Right Column: Original Text + Associated Findings */}
+        {/* Right Column: Original Text + Highlighted Evidence + Associated Findings */}
         <div className="md:col-span-8 space-y-4">
           {selectedClause ? (
             <>
-              {/* Clause Raw Text */}
+              {/* Clause Raw Text with Verbatim Highlights */}
               <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-sm">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800 mb-4">
                   <div>
                     <h3 className="text-base font-bold text-white">{selectedClause.title}</h3>
                     <p className="text-xs text-slate-400">
-                      Category: {selectedClause.category} | Page {selectedClause.start_page} (Lines {selectedClause.start_line}–{selectedClause.end_line})
+                      Category: {selectedClause.category} | Page {selectedClause.start_page}
+                      {selectedClause.end_page !== selectedClause.start_page ? `–${selectedClause.end_page}` : ''} (Lines{' '}
+                      {selectedClause.start_line}–{selectedClause.end_line})
                     </p>
                   </div>
+                  <span className="text-[11px] bg-teal-500/15 text-teal-300 border border-teal-500/30 px-2.5 py-1 rounded-lg font-medium">
+                    Verbatim Evidence Highlighted
+                  </span>
                 </div>
 
                 <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 font-mono text-xs text-slate-200 leading-relaxed whitespace-pre-wrap">
-                  {selectedClause.raw_text}
+                  {renderHighlightedText(selectedClause.raw_text, selectedFindings, targetQuote)}
                 </div>
               </div>
 
@@ -127,28 +241,50 @@ export const ClauseViewerPage: React.FC = () => {
               <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-sm space-y-3">
                 <h4 className="text-sm font-bold text-white flex items-center space-x-2">
                   <ShieldCheck className="w-4 h-4 text-indigo-400" />
-                  <span>AI Findings for this Clause ({selectedFindings.length})</span>
+                  <span>Verified Evidence & Findings ({selectedFindings.length})</span>
                 </h4>
 
                 {selectedFindings.length === 0 ? (
-                  <p className="text-xs text-slate-400 italic">No deviations or specific findings flagged for this clause.</p>
+                  <p className="text-xs text-slate-400 italic">
+                    No policy deviations or specific findings flagged for this clause.
+                  </p>
                 ) : (
                   selectedFindings.map((f) => (
                     <div
                       key={f.id}
-                      className={`p-3.5 rounded-xl border ${
+                      className={`p-4 rounded-xl border ${
                         f.finding_type === 'MATCH'
                           ? 'bg-emerald-950/20 border-emerald-500/30'
                           : 'bg-red-950/20 border-red-500/30'
-                      } space-y-2 text-xs`}
+                      } space-y-2.5 text-xs`}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-white">{f.clause_name}</span>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded uppercase border bg-slate-900 text-slate-300">
-                          {f.severity}
-                        </span>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center space-x-2">
+                          {f.finding_type === 'MATCH' ? (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                          ) : (
+                            <AlertCircle className="w-4 h-4 text-red-400" />
+                          )}
+                          <span className="font-bold text-white">{f.clause_name}</span>
+                        </div>
+                        <div className="flex items-center space-x-2">
+                          <span className="text-[11px] text-slate-400">
+                            Page {f.page_number || selectedClause.start_page}
+                          </span>
+                          <SeverityBadge severity={f.severity} />
+                        </div>
                       </div>
-                      <p className="text-slate-300">{f.plain_explanation}</p>
+
+                      {f.exact_quote && (
+                        <div className="bg-slate-950/80 border border-slate-800 rounded-lg p-2.5">
+                          <p className="font-mono text-teal-300">"{f.exact_quote}"</p>
+                          <p className="text-[11px] text-emerald-400 mt-1">
+                            ✓ {f.verification_note} ({Math.round((f.evidence_match_score || 1) * 100)}% match)
+                          </p>
+                        </div>
+                      )}
+
+                      <p className="text-slate-300 leading-relaxed">{f.plain_explanation}</p>
                       <div className="text-indigo-300 italic">Recommended: {f.recommended_action}</div>
                     </div>
                   ))
@@ -157,7 +293,7 @@ export const ClauseViewerPage: React.FC = () => {
             </>
           ) : (
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-12 text-center text-slate-400">
-              Select a clause to view its content.
+              Select a clause to view its content and verified evidence.
             </div>
           )}
         </div>

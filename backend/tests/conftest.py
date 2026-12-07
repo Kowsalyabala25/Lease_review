@@ -1,11 +1,11 @@
 ﻿import pytest
-from database import Base, engine
+from database import Base, engine, ensure_sqlite_schema, SessionLocal
 from api.policies import init_default_policies_if_empty
-from database import SessionLocal
 
 @pytest.fixture(scope="session", autouse=True)
 def setup_test_db():
     Base.metadata.create_all(bind=engine)
+    ensure_sqlite_schema()
     db = SessionLocal()
     try:
         init_default_policies_if_empty(db)

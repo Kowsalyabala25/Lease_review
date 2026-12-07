@@ -1,4 +1,5 @@
 ﻿import json
+import uuid
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -6,7 +7,7 @@ from database import get_db
 from models.database_models import PolicyRule, ProhibitedTerm
 from schemas.policy_schemas import (
     PolicyRuleResponse, PolicyRuleUpdate,
-    ProhibitedTermResponse, ProhibitedTermUpdate,
+    ProhibitedTermResponse, ProhibitedTermCreate, ProhibitedTermUpdate,
     CompanyStandardsResponse
 )
 from config import settings
@@ -73,6 +74,21 @@ def update_policy_rule(rule_id: str, update_data: PolicyRuleUpdate, db: Session 
     db.refresh(rule)
     return rule
 
+@router.post("/prohibited-terms", response_model=ProhibitedTermResponse)
+def create_prohibited_term(payload: ProhibitedTermCreate, db: Session = Depends(get_db)):
+    term_id = f"PROHIBITED_{uuid.uuid4().hex[:8].upper()}"
+    p_term = ProhibitedTerm(
+        id=term_id,
+        term=payload.term,
+        description=payload.description,
+        severity=payload.severity,
+        is_active=True
+    )
+    db.add(p_term)
+    db.commit()
+    db.refresh(p_term)
+    return p_term
+
 @router.put("/prohibited-terms/{term_id}", response_model=ProhibitedTermResponse)
 def update_prohibited_term(term_id: str, update_data: ProhibitedTermUpdate, db: Session = Depends(get_db)):
     term = db.query(ProhibitedTerm).filter(ProhibitedTerm.id == term_id).first()
@@ -86,3 +102,12 @@ def update_prohibited_term(term_id: str, update_data: ProhibitedTermUpdate, db: 
     db.commit()
     db.refresh(term)
     return term
+
+@router.delete("/prohibited-terms/{term_id}")
+def delete_prohibited_term(term_id: str, db: Session = Depends(get_db)):
+    term = db.query(ProhibitedTerm).filter(ProhibitedTerm.id == term_id).first()
+    if not term:
+        raise HTTPException(status_code=404, detail="Prohibited term not found")
+    db.delete(term)
+    db.commit()
+    return {"message": f"Prohibited term '{term.term}' deleted successfully"}
